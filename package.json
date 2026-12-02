@@ -3,7 +3,7 @@
   "displayName": "CodeReader",
   "publisher": "HGT158",
   "description": "%extension.description%",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "repository": {
     "type": "git",

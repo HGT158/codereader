@@ -258,6 +258,7 @@ async function openBook(request: OpenBook, signal: AbortSignal): Promise<void> {
       const { doc } = (event as CustomEvent<{ doc: Document }>).detail;
       doc.addEventListener('pointerdown', notifyFocus, { signal });
       doc.addEventListener('keydown', handleKeydown, { capture: true, signal });
+      if (target === 'tab') doc.addEventListener('click', handleChapterClick, { signal });
     });
     await opened.open(input);
     if (signal.aborted) return;
@@ -346,6 +347,52 @@ function navigateByInput(action: (view: FoliateView) => Promise<unknown>, repeat
   navigate(action);
 }
 
+function isReadingClick(event: MouseEvent): boolean {
+  return Boolean(view && overlay.hidden && !navigation.hidden && !event.defaultPrevented
+    && event.button === 0 && event.detail === 1
+    && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey);
+}
+
+function turnFromMargin(clientX: number, outsideColumn = false): void {
+  const viewport = reader.getBoundingClientRect();
+  const offset = clientX - viewport.left;
+  if (offset < 0 || offset >= viewport.width) return;
+  // Paginated documents can span several columns inside a single iframe.
+  const edge = viewport.width / 5;
+  if (!outsideColumn && offset >= edge && offset < viewport.width - edge) return;
+  const direction = offset < viewport.width / 2 ? 'prev' : 'next';
+  navigateByInput(active => active[direction]());
+}
+
+function handleChapterClick(event: MouseEvent): void {
+  if (!isReadingClick(event)) return;
+  const doc = event.currentTarget as Document;
+  const chapterWindow = doc.defaultView;
+  if (!chapterWindow) return;
+  // Keep keyboard paging in the chapter while preserving native link and form focus.
+  const element = event.target as Element | null;
+  if (element?.closest?.('a[href], button, input, textarea, select, summary, [contenteditable]')) return;
+  chapterWindow.focus();
+  if (element !== doc.body && element !== doc.documentElement) return;
+  if (doc.getSelection()?.isCollapsed === false) return;
+
+  const { clientX, clientY } = event;
+  const text = doc.caretRangeFromPoint(clientX, clientY)?.startContainer;
+  if (text?.nodeType === Node.TEXT_NODE && text.textContent?.trim()) {
+    const range = doc.createRange();
+    range.selectNodeContents(text);
+    if (Array.from(range.getClientRects()).some(rect =>
+      clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom)) return;
+  }
+
+  const frame = chapterWindow.frameElement?.getBoundingClientRect();
+  if (!frame || !chapterWindow.innerWidth) return;
+  const column = doc.body?.getBoundingClientRect();
+  const outsideColumn = Boolean(column && view?.renderer.getAttribute('flow') === 'scrolled'
+    && (clientX < column.left || clientX >= column.right));
+  turnFromMargin(frame.left + clientX * frame.width / chapterWindow.innerWidth, outsideColumn);
+}
+
 function keyNavigation(event: KeyboardEvent): ((view: FoliateView) => Promise<unknown>) | undefined {
   const key = event.key.toLowerCase();
   if (key === ' ') return active => event.shiftKey ? active.prev() : active.next();
@@ -403,6 +450,12 @@ openTab.addEventListener('click', () => {
 window.addEventListener('focus', notifyFocus);
 window.addEventListener('keydown', handleKeydown, { capture: true });
 document.body.addEventListener('pointerdown', notifyFocus);
+if (target === 'tab') {
+  reader.addEventListener('click', event => {
+    // Foliate's outer margins are outside the chapter iframe.
+    if (isReadingClick(event)) turnFromMargin(event.clientX);
+  });
+}
 
 window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) => {
   const message = event.data;
