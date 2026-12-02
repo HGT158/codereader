@@ -66,8 +66,8 @@ export class BookManager implements vscode.Disposable {
     });
   }
 
-  saveProgress(id: string, lastLocation: string, progress: number): Promise<BookMeta | undefined> {
-    return this.updateBook(id, book => ({ ...book, lastLocation, progress, lastReadAt: Date.now() }));
+  saveProgress(id: string, lastLocation: string, progress: number, lineNumber?: number): Promise<BookMeta | undefined> {
+    return this.updateBook(id, book => ({ ...book, lastLocation, progress, lineNumber, lastReadAt: Date.now() }));
   }
 
   removeBook(id: string): Promise<void> {

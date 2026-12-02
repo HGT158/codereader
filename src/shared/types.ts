@@ -15,6 +15,7 @@ export interface BookMeta {
   filePath: string;
   ext: string;
   lastLocation?: string;
+  lineNumber?: number;
   progress: number;
   toc?: TocItem[];
   lastReadAt: number;

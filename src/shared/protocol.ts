@@ -10,8 +10,8 @@ export type HostToWebviewMessage =
 
 export type WebviewToHostMessage =
   | { type: 'READY'; payload: { target: ViewTarget } }
-  | { type: 'BOOK_LOADED'; payload: { bookId: string; title?: string; toc: TocItem[]; requestId?: number } }
-  | { type: 'RELOCATE'; payload: { bookId: string; location: string; progress: number; chapterLabel?: string; source: ViewTarget; requestId?: number } }
+  | { type: 'BOOK_LOADED'; payload: { bookId: string; title?: string; toc: TocItem[]; lineNumber?: number; requestId?: number } }
+  | { type: 'RELOCATE'; payload: { bookId: string; location: string; progress: number; lineNumber?: number; chapterLabel?: string; source: ViewTarget; requestId?: number } }
   | { type: 'FOCUSED' }
   | { type: 'REQUEST_OPEN_TAB'; payload: { bookId: string } }
   | { type: 'REQUEST_TOC_PICKER' }

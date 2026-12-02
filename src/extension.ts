@@ -11,14 +11,22 @@ import {
   type BookshelfBookNode,
 } from './providers/bookshelfTreeProvider';
 import { ReaderViewManager, readerTabViewType, sidebarReaderViewId } from './providers/readerViewManager';
-import { ebookExtensions } from './shared/types';
+import { defaultReaderConfig, ebookExtensions, type DisplayMode } from './shared/types';
+import { ReaderStatusBar } from './utils/statusBar';
+
+const displayModes: Array<vscode.QuickPickItem & { mode: DisplayMode }> = [
+  { label: 'Code Comments', mode: 'code-comment' },
+  { label: 'Clean Monospace', mode: 'clean-mono' },
+  { label: 'Log Stream', mode: 'log-stream' },
+];
 
 let activeReader: ReaderViewManager | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   const books = new BookManager(context.globalState);
   const bookshelf = new BookshelfTreeProvider(books);
-  const reader = new ReaderViewManager(context.extensionUri, books);
+  const statusBar = new ReaderStatusBar(jumpToChapterCommand);
+  const reader = new ReaderViewManager(context.extensionUri, books, statusBar);
   activeReader = reader;
 
   async function pickBook(selection?: string | BookshelfBookNode) {
@@ -33,11 +41,15 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     books,
     reader,
+    statusBar,
     vscode.window.createTreeView(bookshelfViewId, { treeDataProvider: bookshelf }),
     vscode.window.registerWebviewViewProvider(sidebarReaderViewId, reader, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
     vscode.window.registerWebviewPanelSerializer(readerTabViewType, reader),
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('codeReader')) reader.updateConfiguration();
+    }),
     vscode.commands.registerCommand('codeReader.importBook', async () => {
       const files = await vscode.window.showOpenDialog({
         defaultUri: vscode.Uri.file(homedir()),
@@ -70,6 +82,19 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand(jumpToChapterCommand, (bookId?: string, href?: string) =>
       reader.jumpToChapter(bookId, href)),
+    vscode.commands.registerCommand('codeReader.switchDisplayMode', async () => {
+      const settings = vscode.workspace.getConfiguration('codeReader');
+      const current = settings.get('displayMode', defaultReaderConfig.displayMode);
+      const selection = await vscode.window.showQuickPick(
+        displayModes.map(mode => ({ ...mode, description: mode.mode === current ? 'Current' : undefined })),
+        { placeHolder: 'Choose a reading style' },
+      );
+      if (!selection || selection.mode === current) return;
+      const scope = settings.inspect('displayMode')?.workspaceValue === undefined
+        ? vscode.ConfigurationTarget.Global
+        : vscode.ConfigurationTarget.Workspace;
+      await settings.update('displayMode', selection.mode, scope);
+    }),
   );
 }
 

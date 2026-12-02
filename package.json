@@ -69,11 +69,45 @@
         "command": "codeReader.jumpToChapter",
         "title": "Jump to Chapter",
         "category": "CodeReader"
+      },
+      {
+        "command": "codeReader.switchDisplayMode",
+        "title": "Switch Display Mode",
+        "category": "CodeReader"
       }
     ],
     "configuration": {
       "title": "CodeReader",
       "properties": {
+        "codeReader.displayMode": {
+          "type": "string",
+          "enum": ["code-comment", "clean-mono", "log-stream"],
+          "default": "code-comment",
+          "description": "Code style used for reading."
+        },
+        "codeReader.fontSize": {
+          "type": "number",
+          "minimum": 1,
+          "default": 14,
+          "description": "Reading text size in pixels."
+        },
+        "codeReader.lineHeight": {
+          "type": "number",
+          "minimum": 0.1,
+          "default": 1.7,
+          "description": "Reading line height relative to the font size."
+        },
+        "codeReader.maxWidth": {
+          "type": "number",
+          "minimum": 1,
+          "default": 760,
+          "description": "Maximum reading column width in pixels."
+        },
+        "codeReader.hideImages": {
+          "type": "boolean",
+          "default": true,
+          "description": "Dim illustrations until hovered."
+        },
         "codeReader.tabFlow": {
           "type": "string",
           "enum": ["scrolled", "paginated"],

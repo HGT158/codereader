@@ -1,5 +1,6 @@
 import type { HostToWebviewMessage, WebviewToHostMessage } from '../src/shared/protocol';
-import type { TocItem, ViewTarget } from '../src/shared/types';
+import { defaultReaderConfig, type ReaderConfig, type TocItem, type ViewTarget } from '../src/shared/types';
+import { CodeThemeInjector } from './codeThemeInjector';
 import { createTxtBook } from './txtBookAdapter';
 
 declare function acquireVsCodeApi(): {
@@ -26,9 +27,10 @@ interface FoliateView extends HTMLElement {
     destroy?(): void;
     transformTarget?: EventTarget;
   };
-  lastLocation?: { cfi?: string; fraction?: number; tocItem?: FoliateTocItem };
+  lastLocation?: { cfi?: string; fraction?: number; range?: Range; location?: { current: number }; tocItem?: FoliateTocItem };
   renderer: HTMLElement & {
     setStyles?(css: string): void;
+    getContents?(): Array<{ doc?: Document | null }>;
     scrollToAnchor?(fraction: number): Promise<void>;
     start?: number;
     viewSize?: number;
@@ -45,6 +47,7 @@ const status = document.getElementById('status')!;
 const navigation = document.getElementById('navigation')!;
 const previous = document.querySelector<HTMLButtonElement>('#previous')!;
 const next = document.querySelector<HTMLButtonElement>('#next')!;
+const paragraphLines = new WeakMap<Document, WeakMap<Element, number>>();
 
 let view: FoliateView | undefined;
 let bookId: string | undefined;
@@ -52,11 +55,16 @@ let pendingOpen: AbortController | undefined;
 let readerAction = Promise.resolve();
 let applyingSync = false;
 let lastReportedLocation: string | undefined;
+let config: ReaderConfig = defaultReaderConfig;
+let appliedConfig: ReaderConfig | undefined;
+let theme: CodeThemeInjector | undefined;
 
 function closeView(): void {
   const closing = view;
   view = undefined;
   lastReportedLocation = undefined;
+  theme?.dispose();
+  theme = appliedConfig = undefined;
   if (!closing) return;
   try {
     closing.close();
@@ -90,6 +98,43 @@ function notifyFocus(): void {
   vscode.postMessage({ type: 'FOCUSED' });
 }
 
+function getLineNumber(opened: FoliateView): number | undefined {
+  const node = opened.lastLocation?.range?.startContainer;
+  const element = node?.nodeType === Node.ELEMENT_NODE ? node as Element : node?.parentElement;
+  const paragraph = element?.closest('p');
+  if (paragraph) {
+    const doc = paragraph.ownerDocument;
+    let lines = paragraphLines.get(doc);
+    if (!lines) {
+      const index = new WeakMap<Element, number>();
+      doc.querySelectorAll('body p').forEach((p, line) => index.set(p, line + 1));
+      paragraphLines.set(doc, index);
+      lines = index;
+    }
+    return lines.get(paragraph);
+  }
+
+  const current = opened.lastLocation?.location?.current;
+  return current === undefined || !Number.isFinite(current) ? undefined : Math.max(1, current + 1);
+}
+
+async function updateAppearance(opened: FoliateView): Promise<void> {
+  const previous = appliedConfig;
+  if (!theme || config === previous) return;
+  const location = opened.lastLocation?.cfi;
+  const flow = target === 'tab' ? config.tabFlow : 'scrolled';
+  const flowChanged = opened.renderer.getAttribute('flow') !== flow;
+  if (flowChanged) opened.renderer.setAttribute('flow', flow);
+  theme.update(config);
+  appliedConfig = config;
+
+  if (location && (flowChanged || config.fontSize !== previous?.fontSize || config.maxWidth !== previous?.maxWidth
+    || config.lineHeight !== previous?.lineHeight || config.displayMode !== previous?.displayMode
+    || config.hideImages !== previous?.hideImages)) {
+    await opened.goTo(location);
+  }
+}
+
 function listenForRelocations(opened: FoliateView, request: OpenBook, signal: AbortSignal): void {
   const { renderer } = opened;
   let reportedOffset = renderer.start;
@@ -109,6 +154,7 @@ function listenForRelocations(opened: FoliateView, request: OpenBook, signal: Ab
         bookId: request.book.id,
         location,
         progress,
+        lineNumber: getLineNumber(opened),
         chapterLabel: opened.lastLocation?.tocItem?.label ?? undefined,
         source: target,
         requestId: request.requestId,
@@ -116,13 +162,14 @@ function listenForRelocations(opened: FoliateView, request: OpenBook, signal: Ab
     });
   });
 
-  if (renderer.getAttribute('flow') === 'scrolled' && renderer.scrollToAnchor) {
+  if (renderer.scrollToAnchor) {
     let scrollTimer: ReturnType<typeof setTimeout> | undefined;
     renderer.addEventListener('scroll', () => {
       clearTimeout(scrollTimer);
       scrollTimer = setTimeout(() => {
         const { start, viewSize } = renderer;
-        if (signal.aborted || applyingSync || start === undefined || start === reportedOffset || !viewSize) return;
+        if (signal.aborted || applyingSync || renderer.getAttribute('flow') !== 'scrolled'
+          || start === undefined || start === reportedOffset || !viewSize) return;
 
         // Foliate can consume the first native scroll after an anchor without reporting a relocation.
         void renderer.scrollToAnchor?.(start / viewSize).catch(error => console.error(error));
@@ -134,7 +181,7 @@ function listenForRelocations(opened: FoliateView, request: OpenBook, signal: Ab
 
 async function openBook(request: OpenBook, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return;
-  const { book, fileUri, config, requestId } = request;
+  const { book, fileUri, requestId } = request;
 
   try {
     closeView();
@@ -166,13 +213,8 @@ async function openBook(request: OpenBook, signal: AbortSignal): Promise<void> {
     });
 
     opened.renderer.setAttribute('flow', target === 'tab' ? config.tabFlow : 'scrolled');
-    const theme = getComputedStyle(document.body);
-    opened.renderer.setStyles?.(`
-      body {
-        color: ${theme.color};
-        background-color: ${theme.backgroundColor};
-      }
-    `);
+    theme = new CodeThemeInjector(opened, target, config);
+    appliedConfig = config;
     try {
       await opened.init({ lastLocation: book.lastLocation, showTextStart: true });
     } catch (error) {
@@ -183,6 +225,8 @@ async function openBook(request: OpenBook, signal: AbortSignal): Promise<void> {
     if (book.lastLocation && !chapterLoaded) await opened.init({ showTextStart: true });
     if (signal.aborted) return;
     if (!chapterLoaded) throw new Error('The book could not load a reading section.');
+    await updateAppearance(opened);
+    if (signal.aborted) return;
 
     status.hidden = true;
     navigation.hidden = false;
@@ -194,6 +238,7 @@ async function openBook(request: OpenBook, signal: AbortSignal): Promise<void> {
         bookId: book.id,
         title: typeof title === 'string' ? title : Object.values(title ?? {})[0],
         toc: normalizeToc(opened.book?.toc),
+        lineNumber: getLineNumber(opened),
         requestId,
       },
     });
@@ -242,6 +287,7 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
   switch (message?.type) {
     case 'OPEN_BOOK': {
       const { payload } = message;
+      config = payload.config;
       pendingOpen?.abort();
       const request = new AbortController();
       pendingOpen = request;
@@ -253,6 +299,10 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
       readerAction = readerAction.then(() => openBook(payload, request.signal));
       break;
     }
+    case 'UPDATE_CONFIG':
+      config = message.payload;
+      navigate(updateAppearance, true);
+      break;
     case 'SHOW_EMPTY':
       pendingOpen?.abort();
       bookId = pendingOpen = undefined;
