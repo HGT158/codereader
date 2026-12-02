@@ -1,0 +1,74 @@
+{
+  "name": "code-reader",
+  "displayName": "CodeReader",
+  "description": "Read local ebooks in the VS Code sidebar.",
+  "version": "0.0.1",
+  "private": true,
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": ["Other"],
+  "main": "./dist/extension.js",
+  "scripts": {
+    "build": "tsc --noEmit && node esbuild.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codeReaderContainer",
+          "title": "Code Scratchpad",
+          "icon": "media/bookshelf.svg"
+        }
+      ]
+    },
+    "views": {
+      "codeReaderContainer": [
+        {
+          "id": "codeReader.bookshelf",
+          "name": "Library"
+        },
+        {
+          "id": "codeReader.sidebarReader",
+          "name": "Reader",
+          "type": "webview"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "codeReader.bookshelf",
+        "contents": "[Import EPUB](command:codeReader.importBook)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "codeReader.importBook",
+        "title": "Import EPUB",
+        "category": "CodeReader",
+        "icon": "$(add)"
+      },
+      {
+        "command": "codeReader.openInSidebar",
+        "title": "Open in Sidebar",
+        "category": "CodeReader"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "codeReader.importBook",
+          "when": "view == codeReader.bookshelf",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "devDependencies": {
+    "@types/node": "22.15.30",
+    "@types/vscode": "1.96.0",
+    "esbuild": "0.27.7",
+    "typescript": "5.9.3"
+  }
+}

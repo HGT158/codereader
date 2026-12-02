@@ -1,0 +1,11 @@
+.vscode/**
+node_modules/**
+src/**
+webview/**
+vendor/**
+esbuild.js
+tsconfig.json
+package-lock.json
+plan.md
+.gitignore
+dist/*.map
