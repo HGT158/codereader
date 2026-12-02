@@ -1,6 +1,8 @@
 export type DisplayMode = 'code-comment' | 'clean-mono' | 'log-stream';
 export type ViewTarget = 'sidebar' | 'tab';
 
+export const ebookExtensions: readonly string[] = ['txt', 'epub', 'mobi', 'azw3', 'fb2', 'cbz'];
+
 export interface TocItem {
   label: string;
   href: string;

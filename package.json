@@ -1,7 +1,7 @@
 {
   "name": "code-reader",
   "displayName": "CodeReader",
-  "description": "Read local ebooks in the VS Code sidebar.",
+  "description": "Read local ebooks in the VS Code sidebar and editor.",
   "version": "0.0.1",
   "private": true,
   "engines": {
@@ -9,6 +9,7 @@
   },
   "categories": ["Other"],
   "main": "./dist/extension.js",
+  "activationEvents": ["onWebviewPanel:codeReader.readerTab"],
   "scripts": {
     "build": "tsc --noEmit && node esbuild.js",
     "typecheck": "tsc --noEmit"
@@ -39,13 +40,13 @@
     "viewsWelcome": [
       {
         "view": "codeReader.bookshelf",
-        "contents": "[Import EPUB](command:codeReader.importBook)"
+        "contents": "[Import Book](command:codeReader.importBook)"
       }
     ],
     "commands": [
       {
         "command": "codeReader.importBook",
-        "title": "Import EPUB",
+        "title": "Import Book",
         "category": "CodeReader",
         "icon": "$(add)"
       },
@@ -53,14 +54,66 @@
         "command": "codeReader.openInSidebar",
         "title": "Open in Sidebar",
         "category": "CodeReader"
+      },
+      {
+        "command": "codeReader.openInTab",
+        "title": "Open in Editor Tab",
+        "category": "CodeReader"
+      },
+      {
+        "command": "codeReader.removeBook",
+        "title": "Remove from Library",
+        "category": "CodeReader"
+      },
+      {
+        "command": "codeReader.jumpToChapter",
+        "title": "Jump to Chapter",
+        "category": "CodeReader"
       }
     ],
+    "configuration": {
+      "title": "CodeReader",
+      "properties": {
+        "codeReader.tabFlow": {
+          "type": "string",
+          "enum": ["scrolled", "paginated"],
+          "default": "scrolled",
+          "description": "Reading layout for an editor tab."
+        },
+        "codeReader.disguiseTabTitle": {
+          "type": "string",
+          "default": "runtime_cache.ts",
+          "description": "Editor tab title. Leave empty to use the book title."
+        },
+        "codeReader.txtChapterRegex": {
+          "type": "string",
+          "default": "^\\s*(第[零一二三四五六七八九十百千万0-9]+[章回节卷部集].*|Chapter\\s+\\d+.*)$",
+          "description": "Regular expression for TXT chapter headings."
+        }
+      }
+    },
     "menus": {
       "view/title": [
         {
           "command": "codeReader.importBook",
           "when": "view == codeReader.bookshelf",
           "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "codeReader.openInSidebar",
+          "when": "view == codeReader.bookshelf && viewItem == codeReader.book",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codeReader.openInTab",
+          "when": "view == codeReader.bookshelf && viewItem == codeReader.book",
+          "group": "navigation@2"
+        },
+        {
+          "command": "codeReader.removeBook",
+          "when": "view == codeReader.bookshelf && viewItem == codeReader.book"
         }
       ]
     }

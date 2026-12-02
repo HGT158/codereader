@@ -15,6 +15,10 @@ body {
   font-size: var(--vscode-font-size);
 }
 
+body[data-target='tab'] {
+  background: var(--vscode-editor-background);
+}
+
 #reader {
   position: relative;
   min-width: 0;
@@ -35,6 +39,10 @@ foliate-view {
   padding: 12px;
   background: var(--vscode-sideBar-background, var(--vscode-editor-background));
   overflow-wrap: anywhere;
+}
+
+body[data-target='tab'] #status {
+  background: var(--vscode-editor-background);
 }
 
 #navigation:not([hidden]) {

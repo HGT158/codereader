@@ -1,13 +1,16 @@
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { BookMeta } from '../shared/types';
+import { ebookExtensions, type BookMeta, type TocItem } from '../shared/types';
 
 const bookshelfKey = 'codeReader.bookshelf';
+const sidebarBookKey = 'codeReader.sidebarBookId';
 
-export class BookManager {
+export class BookManager implements vscode.Disposable {
   private books: readonly BookMeta[];
   private pendingWrite = Promise.resolve();
+  private readonly change = new vscode.EventEmitter<void>();
+  readonly onDidChange = this.change.event;
 
   constructor(private readonly storage: vscode.Memento) {
     this.books = storage.get<BookMeta[]>(bookshelfKey, []);
@@ -23,37 +26,83 @@ export class BookManager {
 
   async importBook(uri: vscode.Uri): Promise<BookMeta> {
     if (uri.scheme !== 'file') {
-      throw new Error('Choose an EPUB file on your local computer.');
+      throw new Error('Choose an ebook file on your local computer.');
     }
 
     const filePath = path.resolve(uri.fsPath);
-    const ext = path.extname(filePath);
-    if (ext.toLowerCase() !== '.epub') {
-      throw new Error('Choose a file with an .epub extension.');
+    const extension = path.extname(filePath);
+    const ext = extension.toLowerCase();
+    if (!ebookExtensions.includes(ext.slice(1))) {
+      throw new Error('Choose a supported ebook file.');
     }
 
     const file = await vscode.workspace.fs.stat(uri);
     if ((file.type & vscode.FileType.File) === 0) {
-      throw new Error('Choose an EPUB file.');
+      throw new Error('Choose an ebook file.');
     }
 
     const id = createHash('sha256').update(filePath).digest('hex');
-    const write = this.pendingWrite.then(async () => {
+    return this.writeBooks(() => {
       const existing = this.getBook(id);
-      if (existing) return existing;
+      if (existing) return { books: this.books, result: existing };
 
       const book: BookMeta = {
         id,
-        title: path.basename(filePath, ext),
+        title: path.basename(filePath, extension),
         filePath,
-        ext: ext.toLowerCase(),
+        ext,
         progress: 0,
         lastReadAt: 0,
       };
-      const books = [...this.books, book];
-      await this.storage.update(bookshelfKey, books);
-      this.books = books;
-      return book;
+      return { books: [...this.books, book], result: book };
+    });
+  }
+
+  updateDetails(id: string, title: string | undefined, toc: TocItem[]): Promise<BookMeta | undefined> {
+    return this.updateBook(id, book => {
+      const nextTitle = title?.trim() || book.title;
+      if (nextTitle === book.title && JSON.stringify(book.toc) === JSON.stringify(toc)) return book;
+      return { ...book, title: nextTitle, toc };
+    });
+  }
+
+  saveProgress(id: string, lastLocation: string, progress: number): Promise<BookMeta | undefined> {
+    return this.updateBook(id, book => ({ ...book, lastLocation, progress, lastReadAt: Date.now() }));
+  }
+
+  removeBook(id: string): Promise<void> {
+    return this.writeBooks(() => ({ books: this.books.filter(book => book.id !== id), result: undefined }));
+  }
+
+  getSidebarBookId(): string | undefined {
+    return this.storage.get<string>(sidebarBookKey);
+  }
+
+  async setSidebarBookId(id: string | undefined): Promise<void> {
+    await this.storage.update(sidebarBookKey, id);
+  }
+
+  private updateBook(id: string, update: (book: BookMeta) => BookMeta): Promise<BookMeta | undefined> {
+    return this.writeBooks(() => {
+      const book = this.getBook(id);
+      if (!book) return { books: this.books, result: undefined };
+      const updated = update(book);
+      return {
+        books: book === updated ? this.books : this.books.map(item => item.id === id ? updated : item),
+        result: updated,
+      };
+    });
+  }
+
+  private writeBooks<T>(edit: () => { books: readonly BookMeta[]; result: T }): Promise<T> {
+    const write = this.pendingWrite.then(async () => {
+      const { books, result } = edit();
+      if (books !== this.books) {
+        await this.storage.update(bookshelfKey, books);
+        this.books = books;
+        this.change.fire();
+      }
+      return result;
     });
     this.pendingWrite = write.then(() => undefined, () => undefined);
     return write;
@@ -62,5 +111,9 @@ export class BookManager {
   getResourceRoots(): vscode.Uri[] {
     const directories = new Set(this.books.map(book => path.dirname(book.filePath)));
     return Array.from(directories, directory => vscode.Uri.file(directory));
+  }
+
+  dispose(): void {
+    this.change.dispose();
   }
 }

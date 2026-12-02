@@ -1,75 +1,363 @@
 import * as vscode from 'vscode';
 import type { BookManager } from '../core/bookManager';
 import type { HostToWebviewMessage, WebviewToHostMessage } from '../shared/protocol';
-import { defaultReaderConfig, type BookMeta } from '../shared/types';
+import { defaultReaderConfig, type BookMeta, type ReaderConfig, type TocItem, type ViewTarget } from '../shared/types';
 import { buildWebviewHtml } from './webviewHtmlBuilder';
 
 export const sidebarReaderViewId = 'codeReader.sidebarReader';
+export const readerTabViewType = 'codeReader.readerTab';
 
-export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Disposable {
+type Navigation = Extract<HostToWebviewMessage, { type: 'GO_TO_HREF' | 'SYNC_LOCATION' }>;
+type Relocation = Extract<WebviewToHostMessage, { type: 'RELOCATE' }>['payload'];
+
+interface ReaderSession {
+  target: ViewTarget;
+  webview: vscode.Webview;
+  isVisible: () => boolean;
+  listeners: vscode.Disposable[];
+  bookId?: string;
+  requestId: number;
+  ready: boolean;
+  openSent: boolean;
+  loaded: boolean;
+  pending?: Navigation;
+}
+
+interface PendingRelocation {
+  payload: Relocation;
+  timer: ReturnType<typeof setTimeout>;
+  saving?: Promise<void>;
+}
+
+function getReaderConfig(): ReaderConfig {
+  const settings = vscode.workspace.getConfiguration('codeReader');
+  return {
+    ...defaultReaderConfig,
+    tabFlow: settings.get('tabFlow', defaultReaderConfig.tabFlow),
+    disguiseTabTitle: settings.get('disguiseTabTitle', defaultReaderConfig.disguiseTabTitle),
+    txtChapterRegex: settings.get('txtChapterRegex', defaultReaderConfig.txtChapterRegex),
+  };
+}
+
+interface ChapterChoice extends vscode.QuickPickItem {
+  href: string;
+}
+
+function chapterChoices(items: TocItem[], parent = ''): ChapterChoice[] {
+  return items.flatMap(item => {
+    const description = parent || undefined;
+    const descendants = chapterChoices(item.subitems ?? [], parent ? `${parent} › ${item.label}` : item.label);
+    return item.href ? [{ label: item.label, description, href: item.href }, ...descendants] : descendants;
+  });
+}
+
+export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.WebviewPanelSerializer, vscode.Disposable {
   private readonly dist: vscode.Uri;
-  private view?: vscode.WebviewView;
-  private selectedBook?: BookMeta;
-  private ready = false;
-  private listeners: vscode.Disposable[] = [];
+  private readonly sessions = new Map<ViewTarget, ReaderSession>();
+  private readonly relocations = new Map<string, PendingRelocation>();
+  private sidebarView?: vscode.WebviewView;
+  private sidebarBookId?: string;
+  private sidebarHref?: string;
+  private tabPanel?: vscode.WebviewPanel;
+  private lastFocused: ViewTarget = 'sidebar';
 
   constructor(extensionUri: vscode.Uri, private readonly books: BookManager) {
     this.dist = vscode.Uri.joinPath(extensionUri, 'dist');
+    this.sidebarBookId = books.getSidebarBookId();
   }
 
   resolveWebviewView(view: vscode.WebviewView): void {
-    this.dispose();
-    this.view = view;
-    this.updateResourceRoots();
-
-    this.listeners.push(
-      view.onDidDispose(() => this.dispose()),
-      view.webview.onDidReceiveMessage((message: WebviewToHostMessage) => {
-        if (message?.type === 'READY' && message.payload.target === 'sidebar') {
-          this.ready = true;
-          void this.sendSelectedBook();
-        }
+    this.sidebarView = view;
+    const session = this.attach('sidebar', view.webview, this.sidebarBookId, () => view.visible);
+    if (this.sidebarHref) {
+      session.pending = { type: 'GO_TO_HREF', payload: { href: this.sidebarHref } };
+      this.sidebarHref = undefined;
+    }
+    session.listeners.push(
+      view.onDidChangeVisibility(() => this.run(this.flushSession(session))),
+      view.onDidDispose(() => {
+        this.detach(session);
+        if (this.sidebarView === view) this.sidebarView = undefined;
       }),
     );
-
-    view.webview.html = buildWebviewHtml(view.webview, this.dist);
   }
 
-  async openInSidebar(book: BookMeta): Promise<void> {
-    this.selectedBook = book;
-    this.updateResourceRoots();
-    if (this.view) {
-      this.view.show(false);
-      await this.sendSelectedBook();
+  async deserializeWebviewPanel(panel: vscode.WebviewPanel, state: { bookId?: string } | undefined): Promise<void> {
+    const book = typeof state?.bookId === 'string' ? this.books.getBook(state.bookId) : undefined;
+    if (book) this.attachTab(panel, book);
+    else panel.dispose();
+  }
+
+  async openInSidebar(book: BookMeta, href?: string): Promise<void> {
+    this.lastFocused = 'sidebar';
+    const previousBookId = this.sidebarBookId;
+    this.sidebarBookId = book.id;
+    this.sidebarHref = href;
+    const saveSelection = previousBookId !== book.id ? this.books.setSidebarBookId(book.id) : undefined;
+    if (this.sidebarView) {
+      this.sidebarView.show(false);
+      const session = this.sessions.get('sidebar')!;
+      this.selectBook(session, book.id, href);
+      this.sidebarHref = undefined;
+      await Promise.all([saveSelection, this.flushSession(session)]);
     } else {
-      await vscode.commands.executeCommand(`${sidebarReaderViewId}.focus`);
+      await Promise.all([saveSelection, vscode.commands.executeCommand(`${sidebarReaderViewId}.focus`)]);
     }
   }
 
-  private updateResourceRoots(): void {
-    if (!this.view) return;
-    this.view.webview.options = {
-      enableScripts: true,
-      localResourceRoots: [this.dist, ...this.books.getResourceRoots()],
-    };
+  async openInTab(book: BookMeta): Promise<void> {
+    this.lastFocused = 'tab';
+    if (!this.tabPanel) {
+      const panel = vscode.window.createWebviewPanel(
+        readerTabViewType,
+        this.tabTitle(book),
+        vscode.ViewColumn.Active,
+        { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: this.resourceRoots() },
+      );
+      this.attachTab(panel, book);
+      return;
+    }
+    this.tabPanel.title = this.tabTitle(book);
+    this.tabPanel.reveal();
+    const session = this.sessions.get('tab')!;
+    this.selectBook(session, book.id);
+    await this.flushSession(session);
   }
 
-  private async sendSelectedBook(): Promise<void> {
-    const { view, selectedBook: book } = this;
-    if (!view || !book || !this.ready) return;
+  async jumpToChapter(bookId?: string, href?: string, target?: ViewTarget): Promise<void> {
+    const focused = this.sessions.get(target ?? this.lastFocused);
+    const destination = focused?.bookId && (!bookId || focused.bookId === bookId)
+      ? focused : undefined;
+    const id = bookId ?? destination?.bookId ?? this.sidebarBookId ?? this.sessions.get('tab')?.bookId;
+    const book = id ? this.books.getBook(id) : undefined;
+    if (!book) {
+      void vscode.window.showInformationMessage('Open a book to search its chapters.');
+      return;
+    }
 
-    const fileUri = view.webview.asWebviewUri(vscode.Uri.file(book.filePath)).toString();
-    const message: HostToWebviewMessage = {
-      type: 'OPEN_BOOK',
-      payload: { book, fileUri, config: defaultReaderConfig, target: 'sidebar' },
+    const choices = href ? [] : chapterChoices(book.toc ?? []);
+    if (!href && !choices.length) {
+      void vscode.window.showInformationMessage('This book has no available chapter entries.');
+      return;
+    }
+    const selected = href ?? (await vscode.window.showQuickPick(choices, {
+      title: `Chapters in ${book.title}`,
+      placeHolder: 'Search chapters',
+      matchOnDescription: true,
+    }))?.href;
+    if (!selected || !this.books.getBook(book.id)) return;
+
+    if (destination?.target === 'tab' && this.sessions.get('tab') === destination && destination.bookId === book.id) {
+      this.tabPanel?.reveal();
+      this.selectBook(destination, book.id, selected);
+      await this.flushSession(destination);
+    } else {
+      await this.openInSidebar(book, selected);
+    }
+  }
+
+  async removeBook(id: string): Promise<void> {
+    const pending = this.relocations.get(id);
+    if (pending) clearTimeout(pending.timer);
+    this.relocations.delete(id);
+    await this.books.removeBook(id);
+    if (this.sidebarBookId === id) {
+      this.sidebarBookId = undefined;
+      this.sidebarHref = undefined;
+      await this.books.setSidebarBookId(undefined);
+      const sidebar = this.sessions.get('sidebar');
+      if (sidebar) {
+        this.selectBook(sidebar, undefined);
+        await this.flushSession(sidebar);
+      }
+    }
+    if (this.sessions.get('tab')?.bookId === id) this.tabPanel?.dispose();
+    this.updateResourceRoots();
+  }
+
+  updateResourceRoots(): void {
+    const localResourceRoots = this.resourceRoots();
+    for (const { webview } of this.sessions.values()) {
+      webview.options = { enableScripts: true, localResourceRoots };
+    }
+  }
+
+  private attachTab(panel: vscode.WebviewPanel, book: BookMeta): void {
+    if (this.tabPanel && this.tabPanel !== panel) this.tabPanel.dispose();
+    this.tabPanel = panel;
+    panel.title = this.tabTitle(book);
+    const session = this.attach('tab', panel.webview, book.id, () => panel.visible);
+    session.listeners.push(
+      panel.onDidChangeViewState(() => {
+        if (panel.active) this.lastFocused = 'tab';
+        this.run(this.flushSession(session));
+      }),
+      panel.onDidDispose(() => {
+        this.detach(session);
+        if (this.tabPanel === panel) this.tabPanel = undefined;
+      }),
+    );
+  }
+
+  private attach(target: ViewTarget, webview: vscode.Webview, bookId: string | undefined, isVisible: () => boolean): ReaderSession {
+    const existing = this.sessions.get(target);
+    if (existing) this.detach(existing);
+    const session: ReaderSession = {
+      target, webview, isVisible, bookId, listeners: [],
+      requestId: 0, ready: false, openSent: false, loaded: false,
     };
-    await view.webview.postMessage(message);
+    this.sessions.set(target, session);
+    webview.options = { enableScripts: true, localResourceRoots: this.resourceRoots() };
+    session.listeners.push(webview.onDidReceiveMessage((message: WebviewToHostMessage) => {
+      this.run(this.receive(session, message));
+    }));
+    webview.html = buildWebviewHtml(webview, this.dist, target);
+    return session;
+  }
+
+  private detach(session: ReaderSession): void {
+    for (const listener of session.listeners) listener.dispose();
+    if (this.sessions.get(session.target) === session) this.sessions.delete(session.target);
+  }
+
+  private selectBook(session: ReaderSession, bookId?: string, href?: string): void {
+    if (session.bookId !== bookId || !session.loaded && !href) {
+      session.bookId = bookId;
+      session.requestId++;
+      session.openSent = false;
+      session.loaded = false;
+      session.pending = undefined;
+    }
+    if (href) session.pending = { type: 'GO_TO_HREF', payload: { href } };
+  }
+
+  private resourceRoots(): vscode.Uri[] {
+    return [this.dist, ...this.books.getResourceRoots()];
+  }
+
+  private tabTitle(book: BookMeta): string {
+    return getReaderConfig().disguiseTabTitle.trim() || book.title;
+  }
+
+  private latestBook(id?: string): BookMeta | undefined {
+    const book = id ? this.books.getBook(id) : undefined;
+    if (!book) return undefined;
+    const pending = this.relocations.get(book.id)?.payload;
+    return pending ? { ...book, lastLocation: pending.location, progress: pending.progress } : book;
+  }
+
+  private async flushSession(session: ReaderSession): Promise<void> {
+    if (this.sessions.get(session.target) !== session || !session.ready || !session.isVisible()) return;
+    const { requestId } = session;
+    if (!session.openSent) {
+      const book = this.latestBook(session.bookId);
+      const message: HostToWebviewMessage = book ? {
+        type: 'OPEN_BOOK',
+        payload: {
+          book,
+          fileUri: session.webview.asWebviewUri(vscode.Uri.file(book.filePath)).toString(),
+          config: getReaderConfig(),
+          target: session.target,
+          requestId,
+        },
+      } : { type: 'SHOW_EMPTY', payload: { message: 'Import an ebook or select a book from Library.' } };
+      session.openSent = true;
+      if (!await session.webview.postMessage(message) && session.requestId === requestId) {
+        session.openSent = false;
+      }
+    } else if (session.loaded && session.pending) {
+      const message = session.pending;
+      session.pending = undefined;
+      if (!await session.webview.postMessage(message) && session.requestId === requestId) {
+        session.pending ??= message;
+      }
+    }
+  }
+
+  private async receive(session: ReaderSession, message: WebviewToHostMessage): Promise<void> {
+    if (!message || this.sessions.get(session.target) !== session) return;
+    switch (message.type) {
+      case 'READY':
+        if (message.payload.target !== session.target) return;
+        session.ready = true;
+        session.openSent = session.loaded = false;
+        await this.flushSession(session);
+        break;
+      case 'BOOK_LOADED': {
+        const { bookId, title, toc, requestId } = message.payload;
+        if (session.bookId !== bookId || session.requestId !== requestId) return;
+        session.loaded = true;
+        await this.flushSession(session);
+        const book = await this.books.updateDetails(bookId, title, toc);
+        if (book && this.sessions.get('tab')?.bookId === bookId && this.tabPanel) {
+          this.tabPanel.title = this.tabTitle(book);
+        }
+        break;
+      }
+      case 'RELOCATE':
+        if (session.loaded && session.bookId === message.payload.bookId
+          && session.target === message.payload.source && session.requestId === message.payload.requestId) {
+          this.queueRelocation(message.payload);
+        }
+        break;
+      case 'FOCUSED':
+        this.lastFocused = session.target;
+        break;
+      case 'REQUEST_OPEN_TAB': {
+        const book = this.books.getBook(message.payload.bookId);
+        if (book && session.bookId === book.id) await this.openInTab(book);
+        break;
+      }
+      case 'REQUEST_TOC_PICKER':
+        await this.jumpToChapter(session.bookId, undefined, session.target);
+        break;
+    }
+  }
+
+  private queueRelocation(payload: Relocation): void {
+    if (!payload.location || !Number.isFinite(payload.progress)) return;
+    const old = this.relocations.get(payload.bookId);
+    if (old) clearTimeout(old.timer);
+    const pending: PendingRelocation = {
+      payload: { ...payload, progress: Math.max(0, Math.min(1, payload.progress)) },
+      timer: setTimeout(() => this.run(this.saveRelocation(pending)), 300),
+    };
+    this.relocations.set(payload.bookId, pending);
+  }
+
+  private saveRelocation(pending: PendingRelocation): Promise<void> {
+    if (pending.saving) return pending.saving;
+    clearTimeout(pending.timer);
+    const { bookId, location, progress, source } = pending.payload;
+    pending.saving = this.books.saveProgress(bookId, location, progress).then(async book => {
+      if (this.relocations.get(bookId) !== pending) return;
+      this.relocations.delete(bookId);
+      const other = this.sessions.get(source === 'sidebar' ? 'tab' : 'sidebar');
+      if (!book || other?.bookId !== bookId || other.pending?.type === 'GO_TO_HREF') return;
+
+      if (other.openSent) other.pending = { type: 'SYNC_LOCATION', payload: { bookId, location } };
+      await this.flushSession(other);
+    }, error => {
+      if (this.relocations.get(bookId) === pending) this.relocations.delete(bookId);
+      throw error;
+    });
+    return pending.saving;
+  }
+
+  async flushProgress(): Promise<void> {
+    await Promise.all([...this.relocations.values()].map(pending => this.saveRelocation(pending)));
+  }
+
+  private run(action: Promise<void>): void {
+    void action.catch(error => {
+      const message = error instanceof Error ? error.message : String(error);
+      void vscode.window.showErrorMessage(`CodeReader: ${message}`);
+    });
   }
 
   dispose(): void {
-    for (const listener of this.listeners) listener.dispose();
-    this.listeners = [];
-    this.view = undefined;
-    this.ready = false;
+    for (const session of this.sessions.values()) this.detach(session);
+    this.tabPanel?.dispose();
+    this.run(this.flushProgress());
   }
 }

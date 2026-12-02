@@ -1,7 +1,7 @@
 import type { BookMeta, ReaderConfig, TocItem, ViewTarget } from './types';
 
 export type HostToWebviewMessage =
-  | { type: 'OPEN_BOOK'; payload: { book: BookMeta; fileUri: string; config: ReaderConfig; target: ViewTarget } }
+  | { type: 'OPEN_BOOK'; payload: { book: BookMeta; fileUri: string; config: ReaderConfig; target: ViewTarget; requestId?: number } }
   | { type: 'SYNC_LOCATION'; payload: { bookId: string; location: string } }
   | { type: 'GO_TO_HREF'; payload: { href: string } }
   | { type: 'UPDATE_CONFIG'; payload: ReaderConfig }
@@ -10,8 +10,9 @@ export type HostToWebviewMessage =
 
 export type WebviewToHostMessage =
   | { type: 'READY'; payload: { target: ViewTarget } }
-  | { type: 'BOOK_LOADED'; payload: { bookId: string; title?: string; toc: TocItem[] } }
-  | { type: 'RELOCATE'; payload: { bookId: string; location: string; progress: number; chapterLabel?: string; source: ViewTarget } }
+  | { type: 'BOOK_LOADED'; payload: { bookId: string; title?: string; toc: TocItem[]; requestId?: number } }
+  | { type: 'RELOCATE'; payload: { bookId: string; location: string; progress: number; chapterLabel?: string; source: ViewTarget; requestId?: number } }
+  | { type: 'FOCUSED' }
   | { type: 'REQUEST_OPEN_TAB'; payload: { bookId: string } }
   | { type: 'REQUEST_TOC_PICKER' }
   | { type: 'ERROR'; payload: { message: string } };

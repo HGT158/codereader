@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
+import type { ViewTarget } from '../shared/types';
 
 function escapeAttribute(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 }
 
-export function buildWebviewHtml(webview: vscode.Webview, dist: vscode.Uri): string {
+export function buildWebviewHtml(webview: vscode.Webview, dist: vscode.Uri, target: ViewTarget): string {
   const nonce = randomBytes(16).toString('hex');
   const source = webview.cspSource;
   const csp = [
@@ -30,12 +31,14 @@ export function buildWebviewHtml(webview: vscode.Webview, dist: vscode.Uri): str
   <link rel="stylesheet" href="${asset('host.css')}">
   <title>Reader</title>
 </head>
-<body data-foliate-module="${asset('foliate-js', 'view.js')}">
+<body data-target="${target}" data-foliate-module="${asset('foliate-js', 'view.js')}">
   <main id="reader" aria-label="Book content"></main>
-  <p id="status" role="status">Import an EPUB or select a book from Library.</p>
+  <p id="status" role="status">Import an ebook or select a book from Library.</p>
   <nav id="navigation" aria-label="Book navigation" hidden>
     <button id="previous" type="button">Previous page</button>
     <button id="next" type="button">Next page</button>
+    <button id="contents" type="button">Contents</button>
+    <button id="open-tab" type="button" ${target === 'tab' ? 'hidden' : ''}>Open in Editor</button>
   </nav>
   <script type="module" nonce="${nonce}" src="${asset('webview.js')}"></script>
 </body>

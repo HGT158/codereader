@@ -1,38 +1,71 @@
 import * as vscode from 'vscode';
 import type { BookManager } from '../core/bookManager';
-import type { BookMeta } from '../shared/types';
+import type { BookMeta, TocItem } from '../shared/types';
 
 export const bookshelfViewId = 'codeReader.bookshelf';
 export const openInSidebarCommand = 'codeReader.openInSidebar';
+export const openInTabCommand = 'codeReader.openInTab';
+export const removeBookCommand = 'codeReader.removeBook';
+export const jumpToChapterCommand = 'codeReader.jumpToChapter';
 
-export class BookshelfTreeProvider implements vscode.TreeDataProvider<BookMeta>, vscode.Disposable {
-  private readonly change = new vscode.EventEmitter<void>();
-  readonly onDidChangeTreeData = this.change.event;
+export interface BookshelfBookNode {
+  kind: 'book';
+  book: BookMeta;
+}
 
-  constructor(private readonly books: BookManager) {}
+interface ChapterNode {
+  kind: 'chapter';
+  bookId: string;
+  id: string;
+  chapter: TocItem;
+}
 
-  getChildren(book?: BookMeta): BookMeta[] {
-    return book ? [] : [...this.books.getBooks()];
+type BookshelfNode = BookshelfBookNode | ChapterNode;
+
+export class BookshelfTreeProvider implements vscode.TreeDataProvider<BookshelfNode> {
+  readonly onDidChangeTreeData: vscode.Event<void>;
+
+  constructor(private readonly books: BookManager) {
+    this.onDidChangeTreeData = books.onDidChange;
   }
 
-  getTreeItem(book: BookMeta): vscode.TreeItem {
-    const item = new vscode.TreeItem(book.title);
+  getChildren(element?: BookshelfNode): BookshelfNode[] {
+    if (!element) return this.books.getBooks().map(book => ({ kind: 'book', book }));
+
+    const bookId = element.kind === 'book' ? element.book.id : element.bookId;
+    const parentId = element.kind === 'book' ? bookId : element.id;
+    const chapters = element.kind === 'book' ? this.books.getBook(bookId)?.toc : element.chapter.subitems;
+    return (chapters ?? []).map((chapter, index) => ({
+      kind: 'chapter',
+      bookId,
+      id: `${parentId}/${index}`,
+      chapter,
+    }));
+  }
+
+  getTreeItem(element: BookshelfNode): vscode.TreeItem {
+    if (element.kind === 'chapter') {
+      const { chapter, bookId, id } = element;
+      const item = new vscode.TreeItem(chapter.label, chapter.subitems?.length
+        ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
+      item.id = id;
+      item.contextValue = 'codeReader.chapter';
+      if (chapter.href) {
+        item.command = { command: jumpToChapterCommand, title: 'Open Chapter', arguments: [bookId, chapter.href] };
+      }
+      return item;
+    }
+
+    const { book } = element;
+    const item = new vscode.TreeItem(book.title, book.toc?.length
+      ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
     item.id = book.id;
     item.tooltip = book.filePath;
+    item.description = `${(book.progress * 100).toFixed(1)}%`;
+    item.accessibilityInformation = { label: `${book.title}, ${item.description}` };
     item.iconPath = new vscode.ThemeIcon('book');
-    item.command = {
-      command: openInSidebarCommand,
-      title: 'Open in Sidebar',
-      arguments: [book.id],
-    };
+    item.contextValue = 'codeReader.book';
+    item.command = { command: openInSidebarCommand, title: 'Open in Sidebar', arguments: [book.id] };
     return item;
-  }
-
-  refresh(): void {
-    this.change.fire();
-  }
-
-  dispose(): void {
-    this.change.dispose();
   }
 }
