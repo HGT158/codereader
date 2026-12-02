@@ -1,11 +1,15 @@
 .vscode/**
+**/*.vsix
 node_modules/**
 src/**
 webview/**
 vendor/**
 esbuild.js
+eslint.config.mjs
 tsconfig.json
 package-lock.json
 plan.md
 .gitignore
-dist/*.map
+dist/**/*.map
+dist/foliate-js/.github/**
+dist/foliate-js/tests/**

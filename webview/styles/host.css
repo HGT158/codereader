@@ -77,3 +77,51 @@ button:disabled {
   opacity: 0.5;
   cursor: default;
 }
+
+.boss-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: auto;
+  background: var(--vscode-editor-background);
+  color: var(--vscode-editor-foreground);
+  font: var(--vscode-editor-font-weight, normal) var(--vscode-editor-font-size, 14px) / 1.5 var(--vscode-editor-font-family, monospace);
+  outline: none;
+}
+
+.boss-overlay pre {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  padding-block: 8px;
+  font: inherit;
+}
+
+.boss-overlay code {
+  font: inherit;
+}
+
+.boss-gutter {
+  display: inline-block;
+  width: 4ch;
+  margin-inline: 1ch 2ch;
+  text-align: end;
+  color: var(--vscode-editorLineNumber-foreground);
+  user-select: none;
+}
+
+.boss-keyword {
+  color: var(--vscode-symbolIcon-keywordForeground, var(--vscode-textLink-foreground));
+}
+
+.boss-comment {
+  color: var(--vscode-charts-green, var(--vscode-terminal-ansiGreen));
+}
+
+.boss-string {
+  color: var(--vscode-symbolIcon-stringForeground, var(--vscode-charts-orange));
+}
+
+.boss-type {
+  color: var(--vscode-symbolIcon-classForeground, var(--vscode-charts-blue));
+}

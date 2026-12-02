@@ -15,7 +15,7 @@ export function buildWebviewHtml(webview: vscode.Webview, dist: vscode.Uri, targ
     `img-src blob: data: ${source}`,
     `connect-src ${source} blob:`,
     `script-src 'nonce-${nonce}' ${source}`,
-    `style-src 'unsafe-inline' ${source}`,
+    `style-src 'unsafe-inline' ${source} blob:`,
     `font-src ${source} blob: data:`,
   ].join('; ');
 

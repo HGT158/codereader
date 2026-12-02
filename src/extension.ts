@@ -54,7 +54,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const files = await vscode.window.showOpenDialog({
         defaultUri: vscode.Uri.file(homedir()),
         canSelectMany: false,
-        filters: { Ebooks: [...ebookExtensions] },
+        filters: { Ebooks: ebookExtensions.flatMap(extension => [extension, extension.toUpperCase()]) },
         openLabel: 'Import Book',
       });
       if (!files?.length) return;
@@ -82,6 +82,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand(jumpToChapterCommand, (bookId?: string, href?: string) =>
       reader.jumpToChapter(bookId, href)),
+    vscode.commands.registerCommand('codeReader.toggleBossMode', () => reader.toggleBossMode()),
     vscode.commands.registerCommand('codeReader.switchDisplayMode', async () => {
       const settings = vscode.workspace.getConfiguration('codeReader');
       const current = settings.get('displayMode', defaultReaderConfig.displayMode);

@@ -1,9 +1,14 @@
 {
   "name": "code-reader",
   "displayName": "CodeReader",
+  "publisher": "HGT158",
   "description": "Read local ebooks in the VS Code sidebar and editor.",
   "version": "0.0.1",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HGT158/codereader.git"
+  },
   "engines": {
     "vscode": "^1.96.0"
   },
@@ -12,7 +17,9 @@
   "activationEvents": ["onWebviewPanel:codeReader.readerTab"],
   "scripts": {
     "build": "tsc --noEmit && node esbuild.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint --max-warnings=0 src webview esbuild.js",
+    "vscode:prepublish": "npm run lint && npm run build"
   },
   "contributes": {
     "viewsContainers": {
@@ -74,6 +81,18 @@
         "command": "codeReader.switchDisplayMode",
         "title": "Switch Display Mode",
         "category": "CodeReader"
+      },
+      {
+        "command": "codeReader.toggleBossMode",
+        "title": "Toggle Code Overlay",
+        "category": "CodeReader"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "codeReader.toggleBossMode",
+        "key": "alt+q",
+        "when": "codeReader.hasReader"
       }
     ],
     "configuration": {
@@ -153,9 +172,13 @@
     }
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/node": "22.15.30",
     "@types/vscode": "1.96.0",
+    "@vscode/vsce": "4.1.1",
     "esbuild": "0.27.7",
-    "typescript": "5.9.3"
+    "eslint": "10.16.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
   }
 }

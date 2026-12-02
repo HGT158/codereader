@@ -1,5 +1,6 @@
 import type { HostToWebviewMessage, WebviewToHostMessage } from '../src/shared/protocol';
 import { defaultReaderConfig, type ReaderConfig, type TocItem, type ViewTarget } from '../src/shared/types';
+import { createBossOverlay } from './bossOverlay';
 import { CodeThemeInjector } from './codeThemeInjector';
 import { createTxtBook } from './txtBookAdapter';
 
@@ -18,8 +19,10 @@ interface FoliateView extends HTMLElement {
   open(book: File | Awaited<ReturnType<typeof createTxtBook>>): Promise<void>;
   init(options: { lastLocation?: string; showTextStart: boolean }): Promise<void>;
   close(): void;
-  prev(): Promise<void>;
-  next(): Promise<void>;
+  prev(distance?: number): Promise<void>;
+  next(distance?: number): Promise<void>;
+  goLeft(): Promise<void>;
+  goRight(): Promise<void>;
   goTo(location: string): Promise<unknown>;
   book?: {
     metadata?: { title?: string | Record<string, string> };
@@ -32,6 +35,8 @@ interface FoliateView extends HTMLElement {
     setStyles?(css: string): void;
     getContents?(): Array<{ doc?: Document | null }>;
     scrollToAnchor?(fraction: number): Promise<void>;
+    prevSection?(): Promise<void>;
+    nextSection?(): Promise<void>;
     start?: number;
     viewSize?: number;
   };
@@ -48,6 +53,8 @@ const navigation = document.getElementById('navigation')!;
 const previous = document.querySelector<HTMLButtonElement>('#previous')!;
 const next = document.querySelector<HTMLButtonElement>('#next')!;
 const paragraphLines = new WeakMap<Document, WeakMap<Element, number>>();
+const overlay = createBossOverlay();
+class BookFileUnavailable extends Error {}
 
 let view: FoliateView | undefined;
 let bookId: string | undefined;
@@ -58,6 +65,7 @@ let lastReportedLocation: string | undefined;
 let config: ReaderConfig = defaultReaderConfig;
 let appliedConfig: ReaderConfig | undefined;
 let theme: CodeThemeInjector | undefined;
+let restoreFocus: (() => void) | undefined;
 
 function closeView(): void {
   const closing = view;
@@ -68,8 +76,14 @@ function closeView(): void {
   if (!closing) return;
   try {
     closing.close();
-  } finally {
+  } catch (error) {
+    console.warn('Could not close the Foliate renderer.', error);
+  }
+  try {
     closing.book?.destroy?.();
+  } catch (error) {
+    console.warn('Could not release ebook resources.', error);
+  } finally {
     closing.remove();
   }
 }
@@ -96,6 +110,24 @@ function normalizeToc(items: FoliateTocItem[] = []): TocItem[] {
 
 function notifyFocus(): void {
   vscode.postMessage({ type: 'FOCUSED' });
+}
+
+function setBossMode(active: boolean): void {
+  if (overlay.hidden === !active) return;
+  const wasFocused = document.hasFocus();
+  if (active && wasFocused) {
+    const chapter = view?.renderer?.getContents?.().find(({ doc }) => doc?.hasFocus())?.doc;
+    const focused = document.activeElement;
+    restoreFocus = chapter?.defaultView ? () => chapter.defaultView?.focus()
+      : focused instanceof HTMLElement ? () => focused.focus({ preventScroll: true }) : undefined;
+  }
+  overlay.hidden = !active;
+  reader.inert = navigation.inert = status.inert = active;
+  if (active && wasFocused) overlay.focus({ preventScroll: true });
+  if (!active) {
+    if (wasFocused) restoreFocus?.();
+    restoreFocus = undefined;
+  }
 }
 
 function getLineNumber(opened: FoliateView): number | undefined {
@@ -186,9 +218,7 @@ async function openBook(request: OpenBook, signal: AbortSignal): Promise<void> {
   try {
     closeView();
     await import(moduleUri);
-    const response = await fetch(fileUri, { signal });
-    if (!response.ok) throw new Error(`File request failed (HTTP ${response.status}).`);
-    const blob = await response.blob();
+    const blob = await readBookBlob(fileUri, signal);
     const fileName = book.filePath.split(/[\\/]/).pop()!;
     const input = book.ext === '.txt'
       ? await createTxtBook(blob, book.title, config.txtChapterRegex)
@@ -202,7 +232,8 @@ async function openBook(request: OpenBook, signal: AbortSignal): Promise<void> {
     opened.addEventListener('load', event => {
       chapterLoaded = true;
       const { doc } = (event as CustomEvent<{ doc: Document }>).detail;
-      doc.addEventListener('pointerdown', notifyFocus);
+      doc.addEventListener('pointerdown', notifyFocus, { signal });
+      doc.addEventListener('keydown', handleKeydown, { capture: true, signal });
     });
     await opened.open(input);
     if (signal.aborted) return;
@@ -243,8 +274,25 @@ async function openBook(request: OpenBook, signal: AbortSignal): Promise<void> {
       },
     });
   } catch (error) {
-    if (!signal.aborted) reportError(`Could not open “${book.title}”. Check the file and try again.`, error);
+    if (!signal.aborted) {
+      if (error instanceof BookFileUnavailable) {
+        showStatus(`Can't access “${book.title}”. It may have been moved or deleted. Import it again from its current location.`);
+      } else {
+        reportError(`Could not open “${book.title}”. Check the file and try again.`, error);
+      }
+      pendingOpen?.abort();
+    }
     closeView();
+  }
+}
+
+async function readBookBlob(fileUri: string, signal: AbortSignal): Promise<Blob> {
+  try {
+    const response = await fetch(fileUri, { signal });
+    if (!response.ok) throw new Error(`File request failed (HTTP ${response.status}).`);
+    return await response.blob();
+  } catch (error) {
+    throw new BookFileUnavailable('Could not access the book file.', { cause: error });
   }
 }
 
@@ -267,19 +315,68 @@ function navigate(action: (view: FoliateView) => Promise<unknown>, silent = fals
   });
 }
 
-function turnPage(direction: 'prev' | 'next'): void {
-  if (!view || navigation.hidden || previous.disabled) return;
+function navigateByInput(action: (view: FoliateView) => Promise<unknown>, repeating = false): void {
+  if (!view || !overlay.hidden || navigation.hidden || (repeating && previous.disabled)) return;
   previous.disabled = next.disabled = true;
-  navigate(activeView => activeView[direction]());
+  navigate(action);
 }
 
-previous.addEventListener('click', () => turnPage('prev'));
-next.addEventListener('click', () => turnPage('next'));
+function keyNavigation(event: KeyboardEvent): ((view: FoliateView) => Promise<unknown>) | undefined {
+  const key = event.key.toLowerCase();
+  if (key === ' ') return active => event.shiftKey ? active.prev() : active.next();
+  if (event.shiftKey) return undefined;
+  const step = Math.max(24, Math.round(config.fontSize * config.lineHeight * 2));
+  switch (key) {
+    case 'j':
+    case 'arrowdown':
+      return active => active.next(step);
+    case 'k':
+    case 'arrowup':
+      return active => active.prev(step);
+    case 'pagedown':
+      return active => active.next();
+    case 'pageup':
+      return active => active.prev();
+    case '[':
+    case 'arrowleft':
+      return active => active.renderer.getAttribute('flow') === 'scrolled' && active.renderer.prevSection
+        ? active.renderer.prevSection() : key === '[' ? active.prev() : active.goLeft();
+    case ']':
+    case 'arrowright':
+      return active => active.renderer.getAttribute('flow') === 'scrolled' && active.renderer.nextSection
+        ? active.renderer.nextSection() : key === ']' ? active.next() : active.goRight();
+  }
+}
+
+function handleKeydown(event: KeyboardEvent): void {
+  if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey) return;
+  if (event.altKey) {
+    if (!event.shiftKey && event.key.toLowerCase() === 'q') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) vscode.postMessage({ type: 'REQUEST_TOGGLE_BOSS_MODE' });
+    }
+    return;
+  }
+  if (!overlay.hidden || navigation.hidden) return;
+  const focused = event.target as Element | null;
+  if (focused?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+  if (event.key === ' ' && focused?.closest?.('button, a[href]')) return;
+  const action = keyNavigation(event);
+  if (!action) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  navigateByInput(action, event.repeat);
+}
+
+previous.addEventListener('click', () => navigateByInput(active => active.prev()));
+next.addEventListener('click', () => navigateByInput(active => active.next()));
 document.getElementById('contents')!.addEventListener('click', () => vscode.postMessage({ type: 'REQUEST_TOC_PICKER' }));
 document.getElementById('open-tab')!.addEventListener('click', () => {
   if (bookId) vscode.postMessage({ type: 'REQUEST_OPEN_TAB', payload: { bookId } });
 });
 window.addEventListener('focus', notifyFocus);
+window.addEventListener('keydown', handleKeydown, { capture: true });
 document.body.addEventListener('pointerdown', notifyFocus);
 
 window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) => {
@@ -302,6 +399,9 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
     case 'UPDATE_CONFIG':
       config = message.payload;
       navigate(updateAppearance, true);
+      break;
+    case 'SET_BOSS_MODE':
+      setBossMode(message.payload.active);
       break;
     case 'SHOW_EMPTY':
       pendingOpen?.abort();

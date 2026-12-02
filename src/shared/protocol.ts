@@ -15,4 +15,5 @@ export type WebviewToHostMessage =
   | { type: 'FOCUSED' }
   | { type: 'REQUEST_OPEN_TAB'; payload: { bookId: string } }
   | { type: 'REQUEST_TOC_PICKER' }
+  | { type: 'REQUEST_TOGGLE_BOSS_MODE' }
   | { type: 'ERROR'; payload: { message: string } };

@@ -22,6 +22,7 @@ interface ReaderSession {
   openSent: boolean;
   loaded: boolean;
   config?: ReaderConfig;
+  bossMode?: boolean;
   lineNumber?: number;
   pending?: Navigation;
 }
@@ -68,6 +69,8 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
   private readonly sessions = new Map<ViewTarget, ReaderSession>();
   private readonly relocations = new Map<string, PendingRelocation>();
   private config = getReaderConfig();
+  private bossMode = false;
+  private hasReader = false;
   private sidebarView?: vscode.WebviewView;
   private sidebarBookId?: string;
   private sidebarHref?: string;
@@ -102,6 +105,7 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
   }
 
   async openInSidebar(book: BookMeta, href?: string): Promise<void> {
+    if (!await this.canReuseBook('sidebar', book)) return;
     this.lastFocused = 'sidebar';
     const previousBookId = this.sidebarBookId;
     this.sidebarBookId = book.id;
@@ -120,6 +124,7 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
   }
 
   async openInTab(book: BookMeta): Promise<void> {
+    if (!await this.canReuseBook('tab', book)) return;
     this.lastFocused = 'tab';
     if (!this.tabPanel) {
       const panel = vscode.window.createWebviewPanel(
@@ -205,6 +210,29 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
     for (const session of this.sessions.values()) this.run(this.flushSession(session));
   }
 
+  toggleBossMode(): void {
+    if (!this.hasReader) return;
+    this.bossMode = !this.bossMode;
+    const book = this.latestBook(this.sessions.get('tab')?.bookId);
+    if (this.tabPanel && book) this.tabPanel.title = this.tabTitle(book);
+    this.refreshStatus();
+    for (const session of this.sessions.values()) this.run(this.flushSession(session));
+  }
+
+  private async canReuseBook(target: ViewTarget, book: BookMeta): Promise<boolean> {
+    const session = this.sessions.get(target);
+    if (!session?.loaded || session.bookId !== book.id) return true;
+
+    try {
+      const file = await vscode.workspace.fs.stat(vscode.Uri.file(book.filePath));
+      if (file.type & vscode.FileType.File) return true;
+    } catch {
+      // The book may have moved or become inaccessible since it was opened.
+    }
+    void vscode.window.showWarningMessage(`Can't access “${book.title}”. Import it again from its current location.`);
+    return false;
+  }
+
   private attachTab(panel: vscode.WebviewPanel, book: BookMeta): void {
     if (this.tabPanel && this.tabPanel !== panel) this.tabPanel.dispose();
     this.tabPanel = panel;
@@ -235,6 +263,7 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
       this.run(this.receive(session, message));
     }));
     webview.html = buildWebviewHtml(webview, this.dist, target);
+    this.refreshStatus();
     return session;
   }
 
@@ -266,7 +295,7 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
   }
 
   private tabTitle(book: BookMeta): string {
-    return this.config.disguiseTabTitle.trim() || book.title;
+    return this.config.disguiseTabTitle.trim() || (this.bossMode ? defaultReaderConfig.disguiseTabTitle : book.title);
   }
 
   private latestBook(id?: string): BookMeta | undefined {
@@ -282,15 +311,30 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
   }
 
   private refreshStatus(): void {
+    const hasReader = this.bossMode || [...this.sessions.values()].some(session => session.bookId);
+    if (this.hasReader !== hasReader) {
+      this.hasReader = hasReader;
+      void vscode.commands.executeCommand('setContext', 'codeReader.hasReader', hasReader);
+    }
     const session = this.focusedReader();
     const book = this.latestBook(session?.bookId);
-    if (book) this.statusBar.show(book.progress, book.lineNumber ?? session?.lineNumber);
+    if (book && !this.bossMode) this.statusBar.show(book.progress, book.lineNumber ?? session?.lineNumber);
     else this.statusBar.hide();
   }
 
   private async flushSession(session: ReaderSession): Promise<void> {
     if (this.sessions.get(session.target) !== session || !session.ready || !session.isVisible()) return;
     const { requestId } = session;
+    if (session.bossMode !== this.bossMode) {
+      const active = this.bossMode;
+      session.bossMode = active;
+      const message = { type: 'SET_BOSS_MODE', payload: { active } } satisfies HostToWebviewMessage;
+      if (!await session.webview.postMessage(message) && session.bossMode === active) {
+        session.bossMode = undefined;
+        return;
+      }
+      if (session.requestId !== requestId || this.sessions.get(session.target) !== session) return;
+    }
     if (!session.openSent) {
       const book = this.latestBook(session.bookId);
       const message: HostToWebviewMessage = book ? {
@@ -335,6 +379,7 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
         if (message.payload.target !== session.target) return;
         session.ready = true;
         session.openSent = session.loaded = false;
+        session.bossMode = undefined;
         session.lineNumber = undefined;
         this.refreshStatus();
         await this.flushSession(session);
@@ -369,6 +414,9 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
       }
       case 'REQUEST_TOC_PICKER':
         await this.jumpToChapter(session.bookId, undefined, session.target);
+        break;
+      case 'REQUEST_TOGGLE_BOSS_MODE':
+        this.toggleBossMode();
         break;
     }
   }
@@ -419,6 +467,8 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
   dispose(): void {
     for (const session of this.sessions.values()) this.detach(session);
     this.tabPanel?.dispose();
+    this.bossMode = false;
+    this.refreshStatus();
     this.run(this.flushProgress());
   }
 }
