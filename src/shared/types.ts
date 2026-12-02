@@ -1,5 +1,6 @@
 export type DisplayMode = 'code-comment' | 'clean-mono' | 'log-stream';
 export type ViewTarget = 'sidebar' | 'tab';
+export type ReaderLanguage = 'zh-CN' | 'en';
 
 export const ebookExtensions: readonly string[] = ['txt', 'epub', 'mobi', 'azw3', 'fb2', 'cbz'];
 
@@ -22,6 +23,7 @@ export interface BookMeta {
 }
 
 export interface ReaderConfig {
+  language: ReaderLanguage;
   displayMode: DisplayMode;
   fontSize: number;
   lineHeight: number;
@@ -33,6 +35,7 @@ export interface ReaderConfig {
 }
 
 export const defaultReaderConfig: Readonly<ReaderConfig> = {
+  language: 'zh-CN',
   displayMode: 'code-comment',
   fontSize: 14,
   lineHeight: 1.7,

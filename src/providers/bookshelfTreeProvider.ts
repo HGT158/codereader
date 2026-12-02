@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { BookManager } from '../core/bookManager';
+import type { ReaderMessages } from '../shared/i18n';
 import type { BookMeta, TocItem } from '../shared/types';
 
 export const bookshelfViewId = 'codeReader.bookshelf';
@@ -25,7 +26,7 @@ type BookshelfNode = BookshelfBookNode | ChapterNode;
 export class BookshelfTreeProvider implements vscode.TreeDataProvider<BookshelfNode> {
   readonly onDidChangeTreeData: vscode.Event<void>;
 
-  constructor(private readonly books: BookManager) {
+  constructor(private readonly books: BookManager, private readonly messages: () => ReaderMessages) {
     this.onDidChangeTreeData = books.onDidChange;
   }
 
@@ -51,7 +52,7 @@ export class BookshelfTreeProvider implements vscode.TreeDataProvider<BookshelfN
       item.id = id;
       item.contextValue = 'codeReader.chapter';
       if (chapter.href) {
-        item.command = { command: jumpToChapterCommand, title: 'Open Chapter', arguments: [bookId, chapter.href] };
+        item.command = { command: jumpToChapterCommand, title: this.messages().openChapter, arguments: [bookId, chapter.href] };
       }
       return item;
     }
@@ -65,7 +66,7 @@ export class BookshelfTreeProvider implements vscode.TreeDataProvider<BookshelfN
     item.accessibilityInformation = { label: `${book.title}, ${item.description}` };
     item.iconPath = new vscode.ThemeIcon('book');
     item.contextValue = 'codeReader.book';
-    item.command = { command: openInSidebarCommand, title: 'Open in Sidebar', arguments: [book.id] };
+    item.command = { command: openInSidebarCommand, title: this.messages().openInSidebar, arguments: [book.id] };
     return item;
   }
 }

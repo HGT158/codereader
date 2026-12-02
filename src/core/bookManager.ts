@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ebookExtensions, type BookMeta, type TocItem } from '../shared/types';
+import type { ReaderMessages } from '../shared/i18n';
 
 const bookshelfKey = 'codeReader.bookshelf';
 const sidebarBookKey = 'codeReader.sidebarBookId';
@@ -24,21 +25,21 @@ export class BookManager implements vscode.Disposable {
     return this.books.find(book => book.id === id);
   }
 
-  async importBook(uri: vscode.Uri): Promise<BookMeta> {
+  async importBook(uri: vscode.Uri, messages: ReaderMessages): Promise<BookMeta> {
     if (uri.scheme !== 'file') {
-      throw new Error('Choose an ebook file on your local computer.');
+      throw new Error(messages.chooseLocalFile);
     }
 
     const filePath = path.resolve(uri.fsPath);
     const extension = path.extname(filePath);
     const ext = extension.toLowerCase();
     if (!ebookExtensions.includes(ext.slice(1))) {
-      throw new Error('Choose a supported ebook file.');
+      throw new Error(messages.chooseSupportedFile);
     }
 
     const file = await vscode.workspace.fs.stat(uri);
     if ((file.type & vscode.FileType.File) === 0) {
-      throw new Error('Choose an ebook file.');
+      throw new Error(messages.chooseFile);
     }
 
     const id = createHash('sha256').update(filePath).digest('hex');

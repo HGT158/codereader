@@ -1,4 +1,4 @@
-import type { BookMeta, ReaderConfig, TocItem, ViewTarget } from './types';
+import type { BookMeta, ReaderConfig, ReaderLanguage, TocItem, ViewTarget } from './types';
 
 export type HostToWebviewMessage =
   | { type: 'OPEN_BOOK'; payload: { book: BookMeta; fileUri: string; config: ReaderConfig; target: ViewTarget; requestId?: number } }
@@ -6,7 +6,7 @@ export type HostToWebviewMessage =
   | { type: 'GO_TO_HREF'; payload: { href: string } }
   | { type: 'UPDATE_CONFIG'; payload: ReaderConfig }
   | { type: 'SET_BOSS_MODE'; payload: { active: boolean } }
-  | { type: 'SHOW_EMPTY'; payload: { message: string } };
+  | { type: 'SHOW_EMPTY'; payload: { message: string; language?: ReaderLanguage } };
 
 export type WebviewToHostMessage =
   | { type: 'READY'; payload: { target: ViewTarget } }

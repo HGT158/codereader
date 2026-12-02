@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { BookManager } from '../core/bookManager';
+import { getMessages } from '../shared/i18n';
 import type { HostToWebviewMessage, WebviewToHostMessage } from '../shared/protocol';
 import { defaultReaderConfig, type BookMeta, type ReaderConfig, type TocItem, type ViewTarget } from '../shared/types';
 import type { ReaderStatusBar } from '../utils/statusBar';
@@ -41,6 +42,7 @@ function getReaderConfig(): ReaderConfig {
     return Number.isFinite(value) && value >= min ? value : defaultReaderConfig[key];
   };
   return {
+    language: settings.get('language', defaultReaderConfig.language) === 'en' ? 'en' : 'zh-CN',
     displayMode: displayMode === 'clean-mono' || displayMode === 'log-stream' ? displayMode : 'code-comment',
     fontSize: numberSetting('fontSize', 1),
     lineHeight: numberSetting('lineHeight', 0.1),
@@ -80,10 +82,20 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
   constructor(extensionUri: vscode.Uri, private readonly books: BookManager, private readonly statusBar: ReaderStatusBar) {
     this.dist = vscode.Uri.joinPath(extensionUri, 'dist');
     this.sidebarBookId = books.getSidebarBookId();
+    this.statusBar.localize(this.messages);
+  }
+
+  get language() {
+    return this.config.language;
+  }
+
+  get messages() {
+    return getMessages(this.language);
   }
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.sidebarView = view;
+    view.title = this.messages.reader;
     const session = this.attach('sidebar', view.webview, this.sidebarBookId, () => view.visible);
     if (this.sidebarHref) {
       session.pending = { type: 'GO_TO_HREF', payload: { href: this.sidebarHref } };
@@ -151,18 +163,18 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
     const id = bookId ?? destination?.bookId ?? this.sidebarBookId ?? this.sessions.get('tab')?.bookId;
     const book = id ? this.books.getBook(id) : undefined;
     if (!book) {
-      void vscode.window.showInformationMessage('Open a book to search its chapters.');
+      void vscode.window.showInformationMessage(this.messages.openToSearch);
       return;
     }
 
     const choices = href ? [] : chapterChoices(book.toc ?? []);
     if (!href && !choices.length) {
-      void vscode.window.showInformationMessage('This book has no available chapter entries.');
+      void vscode.window.showInformationMessage(this.messages.noChapters);
       return;
     }
     const selected = href ?? (await vscode.window.showQuickPick(choices, {
-      title: `Chapters in ${book.title}`,
-      placeHolder: 'Search chapters',
+      title: this.messages.chaptersIn(book.title),
+      placeHolder: this.messages.searchChapters,
       matchOnDescription: true,
     }))?.href;
     if (!selected || !this.books.getBook(book.id)) return;
@@ -205,6 +217,8 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
 
   updateConfiguration(): void {
     this.config = getReaderConfig();
+    if (this.sidebarView) this.sidebarView.title = this.messages.reader;
+    this.statusBar.localize(this.messages);
     const book = this.latestBook(this.sessions.get('tab')?.bookId);
     if (this.tabPanel && book) this.tabPanel.title = this.tabTitle(book);
     for (const session of this.sessions.values()) this.run(this.flushSession(session));
@@ -229,7 +243,7 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
     } catch {
       // The book may have moved or become inaccessible since it was opened.
     }
-    void vscode.window.showWarningMessage(`Can't access “${book.title}”. Import it again from its current location.`);
+    void vscode.window.showWarningMessage(this.messages.reimport(book.title));
     return false;
   }
 
@@ -262,7 +276,7 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
     session.listeners.push(webview.onDidReceiveMessage((message: WebviewToHostMessage) => {
       this.run(this.receive(session, message));
     }));
-    webview.html = buildWebviewHtml(webview, this.dist, target);
+    webview.html = buildWebviewHtml(webview, this.dist, target, this.language);
     this.refreshStatus();
     return session;
   }
@@ -346,7 +360,7 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
           target: session.target,
           requestId,
         },
-      } : { type: 'SHOW_EMPTY', payload: { message: 'Import an ebook or select a book from Library.' } };
+      } : { type: 'SHOW_EMPTY', payload: { message: this.messages.empty, language: this.language } };
       session.openSent = true;
       session.config = this.config;
       if (!await session.webview.postMessage(message) && session.requestId === requestId) {
@@ -354,7 +368,7 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
       }
       return;
     }
-    if (session.bookId && session.config !== this.config) {
+    if (session.config !== this.config) {
       const config = this.config;
       const previous = session.config;
       session.config = config;

@@ -1,0 +1,21 @@
+{
+  "extension.description": "Read local ebooks in the VS Code sidebar and editor.",
+  "view.library": "Library",
+  "view.reader": "Reader",
+  "command.importBook": "Import Book",
+  "command.openInSidebar": "Open in Sidebar",
+  "command.openInTab": "Open in Editor Tab",
+  "command.removeBook": "Remove from Library",
+  "command.jumpToChapter": "Jump to Chapter",
+  "command.switchDisplayMode": "Switch Display Mode",
+  "command.toggleBossMode": "Toggle Code Overlay",
+  "config.language": "Language for the CodeReader interface. Defaults to Simplified Chinese.",
+  "config.displayMode": "Code style used for reading.",
+  "config.fontSize": "Reading text size in pixels.",
+  "config.lineHeight": "Reading line height relative to the font size.",
+  "config.maxWidth": "Maximum reading column width in pixels.",
+  "config.hideImages": "Dim illustrations until hovered.",
+  "config.tabFlow": "Reading layout for an editor tab.",
+  "config.disguiseTabTitle": "Editor tab title. Leave empty to use the book title.",
+  "config.txtChapterRegex": "Regular expression for TXT chapter headings."
+}

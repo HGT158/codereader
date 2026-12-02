@@ -2,8 +2,8 @@
   "name": "code-reader",
   "displayName": "CodeReader",
   "publisher": "HGT158",
-  "description": "Read local ebooks in the VS Code sidebar and editor.",
-  "version": "0.0.1",
+  "description": "%extension.description%",
+  "version": "0.0.2",
   "private": true,
   "repository": {
     "type": "git",
@@ -35,11 +35,11 @@
       "codeReaderContainer": [
         {
           "id": "codeReader.bookshelf",
-          "name": "Library"
+          "name": "%view.library%"
         },
         {
           "id": "codeReader.sidebarReader",
-          "name": "Reader",
+          "name": "%view.reader%",
           "type": "webview"
         }
       ]
@@ -47,44 +47,50 @@
     "viewsWelcome": [
       {
         "view": "codeReader.bookshelf",
-        "contents": "[Import Book](command:codeReader.importBook)"
+        "contents": "[导入书籍](command:codeReader.importBook)",
+        "when": "!codeReader.english"
+      },
+      {
+        "view": "codeReader.bookshelf",
+        "contents": "[Import Book](command:codeReader.importBook)",
+        "when": "codeReader.english"
       }
     ],
     "commands": [
       {
         "command": "codeReader.importBook",
-        "title": "Import Book",
+        "title": "%command.importBook%",
         "category": "CodeReader",
         "icon": "$(add)"
       },
       {
         "command": "codeReader.openInSidebar",
-        "title": "Open in Sidebar",
+        "title": "%command.openInSidebar%",
         "category": "CodeReader"
       },
       {
         "command": "codeReader.openInTab",
-        "title": "Open in Editor Tab",
+        "title": "%command.openInTab%",
         "category": "CodeReader"
       },
       {
         "command": "codeReader.removeBook",
-        "title": "Remove from Library",
+        "title": "%command.removeBook%",
         "category": "CodeReader"
       },
       {
         "command": "codeReader.jumpToChapter",
-        "title": "Jump to Chapter",
+        "title": "%command.jumpToChapter%",
         "category": "CodeReader"
       },
       {
         "command": "codeReader.switchDisplayMode",
-        "title": "Switch Display Mode",
+        "title": "%command.switchDisplayMode%",
         "category": "CodeReader"
       },
       {
         "command": "codeReader.toggleBossMode",
-        "title": "Toggle Code Overlay",
+        "title": "%command.toggleBossMode%",
         "category": "CodeReader"
       }
     ],
@@ -98,50 +104,57 @@
     "configuration": {
       "title": "CodeReader",
       "properties": {
+        "codeReader.language": {
+          "type": "string",
+          "enum": ["zh-CN", "en"],
+          "enumItemLabels": ["简体中文", "English"],
+          "default": "zh-CN",
+          "description": "%config.language%"
+        },
         "codeReader.displayMode": {
           "type": "string",
           "enum": ["code-comment", "clean-mono", "log-stream"],
           "default": "code-comment",
-          "description": "Code style used for reading."
+          "description": "%config.displayMode%"
         },
         "codeReader.fontSize": {
           "type": "number",
           "minimum": 1,
           "default": 14,
-          "description": "Reading text size in pixels."
+          "description": "%config.fontSize%"
         },
         "codeReader.lineHeight": {
           "type": "number",
           "minimum": 0.1,
           "default": 1.7,
-          "description": "Reading line height relative to the font size."
+          "description": "%config.lineHeight%"
         },
         "codeReader.maxWidth": {
           "type": "number",
           "minimum": 1,
           "default": 760,
-          "description": "Maximum reading column width in pixels."
+          "description": "%config.maxWidth%"
         },
         "codeReader.hideImages": {
           "type": "boolean",
           "default": true,
-          "description": "Dim illustrations until hovered."
+          "description": "%config.hideImages%"
         },
         "codeReader.tabFlow": {
           "type": "string",
           "enum": ["scrolled", "paginated"],
           "default": "scrolled",
-          "description": "Reading layout for an editor tab."
+          "description": "%config.tabFlow%"
         },
         "codeReader.disguiseTabTitle": {
           "type": "string",
           "default": "runtime_cache.ts",
-          "description": "Editor tab title. Leave empty to use the book title."
+          "description": "%config.disguiseTabTitle%"
         },
         "codeReader.txtChapterRegex": {
           "type": "string",
           "default": "^\\s*(第[零一二三四五六七八九十百千万0-9]+[章回节卷部集].*|Chapter\\s+\\d+.*)$",
-          "description": "Regular expression for TXT chapter headings."
+          "description": "%config.txtChapterRegex%"
         }
       }
     },

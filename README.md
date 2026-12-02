@@ -4,10 +4,12 @@
 
 ## 使用
 
-1. 在 VS Code 1.96 或更新版本中运行 **Extensions: Install from VSIX...**，选择 `code-reader-0.0.1.vsix`。
-2. 打开活动栏中的 **Code Scratchpad**，点击 **Library** 旁的 **＋**，导入本地电子书。
-3. 展开书架条目查看目录，或点击阅读器中的 **Open in Editor** 在标签页打开。同一本书的阅读位置在两端同步，重启后可恢复。
-4. 用 **CodeReader: Switch Display Mode** 切换代码注释、极简等宽或日志流样式。在设置中搜索 `codeReader` 可调整字号、行高、正文宽度、插图显示和标签页标题。
+1. 在 VS Code 1.96 或更新版本中运行 **Extensions: Install from VSIX...**，选择 `code-reader-0.0.2.vsix`。
+2. 打开活动栏中的 **Code Scratchpad**，点击 **书架** 旁的 **＋**，导入本地电子书。
+3. 展开书架条目查看目录，或点击阅读器中的 **在编辑器中打开**。同一本书的阅读位置在两端同步，重启后可恢复。
+4. 用 **CodeReader: 切换阅读风格** 或 **CodeReader: Switch Display Mode** 切换代码注释、极简等宽或日志流样式。在设置中搜索 `codeReader` 可调整字号、行高、正文宽度、插图显示和标签页标题。
+
+在设置里搜索 `codeReader.language` 可在 **简体中文** 和 **English** 之间切换，默认简体中文。书架、阅读器和扩展对话框会立即更新。命令面板里的命令名称和设置说明跟随 VS Code 的显示语言。
 
 ## 快捷键
 

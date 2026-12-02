@@ -55,7 +55,6 @@ function highlightedLine(line: string): DocumentFragment {
 export function createBossOverlay(): HTMLElement {
   const overlay = document.createElement('section');
   overlay.className = 'boss-overlay';
-  overlay.setAttribute('aria-label', 'TypeScript source');
   overlay.tabIndex = -1;
   overlay.hidden = true;
 

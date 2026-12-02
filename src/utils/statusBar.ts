@@ -1,12 +1,16 @@
 import * as vscode from 'vscode';
+import type { ReaderMessages } from '../shared/i18n';
 
 export class ReaderStatusBar implements vscode.Disposable {
   private readonly item = vscode.window.createStatusBarItem('codeReader.progress', vscode.StatusBarAlignment.Right, 100);
 
   constructor(chapterCommand: string) {
-    this.item.name = 'CodeReader Progress';
     this.item.command = chapterCommand;
-    this.item.tooltip = 'Jump to Chapter';
+  }
+
+  localize(messages: ReaderMessages): void {
+    this.item.name = messages.progress;
+    this.item.tooltip = messages.jumpToChapter;
   }
 
   show(progress: number, lineNumber = 1): void {

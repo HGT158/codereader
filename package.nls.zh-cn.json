@@ -1,0 +1,21 @@
+{
+  "extension.description": "在 VS Code 侧栏和编辑器中阅读本地电子书。",
+  "view.library": "书架",
+  "view.reader": "阅读器",
+  "command.importBook": "导入书籍",
+  "command.openInSidebar": "在侧栏打开",
+  "command.openInTab": "在编辑器标签页打开",
+  "command.removeBook": "从书架移除",
+  "command.jumpToChapter": "跳转到章节",
+  "command.switchDisplayMode": "切换阅读风格",
+  "command.toggleBossMode": "切换代码遮罩",
+  "config.language": "CodeReader 的界面语言，默认为简体中文。",
+  "config.displayMode": "阅读区使用的代码风格。",
+  "config.fontSize": "阅读正文的字号，单位为像素。",
+  "config.lineHeight": "阅读正文行高与字号的比值。",
+  "config.maxWidth": "阅读正文的最大宽度，单位为像素。",
+  "config.hideImages": "淡化插图，鼠标悬停时恢复显示。",
+  "config.tabFlow": "编辑器标签页的阅读布局。",
+  "config.disguiseTabTitle": "编辑器标签页标题，留空时显示书名。",
+  "config.txtChapterRegex": "用于识别 TXT 章节标题的正则表达式。"
+}

@@ -1,4 +1,5 @@
 import type { HostToWebviewMessage, WebviewToHostMessage } from '../src/shared/protocol';
+import { getMessages, type ReaderMessages } from '../src/shared/i18n';
 import { defaultReaderConfig, type ReaderConfig, type TocItem, type ViewTarget } from '../src/shared/types';
 import { createBossOverlay } from './bossOverlay';
 import { CodeThemeInjector } from './codeThemeInjector';
@@ -52,6 +53,8 @@ const status = document.getElementById('status')!;
 const navigation = document.getElementById('navigation')!;
 const previous = document.querySelector<HTMLButtonElement>('#previous')!;
 const next = document.querySelector<HTMLButtonElement>('#next')!;
+const contents = document.querySelector<HTMLButtonElement>('#contents')!;
+const openTab = document.querySelector<HTMLButtonElement>('#open-tab')!;
 const paragraphLines = new WeakMap<Document, WeakMap<Element, number>>();
 const overlay = createBossOverlay();
 class BookFileUnavailable extends Error {}
@@ -62,10 +65,16 @@ let pendingOpen: AbortController | undefined;
 let readerAction = Promise.resolve();
 let applyingSync = false;
 let lastReportedLocation: string | undefined;
-let config: ReaderConfig = defaultReaderConfig;
+let config: ReaderConfig = {
+  ...defaultReaderConfig,
+  language: document.documentElement.lang === 'en' ? 'en' : 'zh-CN',
+};
 let appliedConfig: ReaderConfig | undefined;
 let theme: CodeThemeInjector | undefined;
 let restoreFocus: (() => void) | undefined;
+const emptyNotice = (messages: ReaderMessages) => messages.empty;
+const navigationError = (messages: ReaderMessages) => messages.navigationError;
+let statusMessage = emptyNotice;
 
 function closeView(): void {
   const closing = view;
@@ -88,13 +97,28 @@ function closeView(): void {
   }
 }
 
-function showStatus(message: string): void {
-  status.textContent = message;
+function updateLanguage(): void {
+  const messages = getMessages(config.language);
+  document.documentElement.lang = config.language;
+  document.title = messages.reader;
+  reader.setAttribute('aria-label', messages.bookContent);
+  navigation.setAttribute('aria-label', messages.navigation);
+  overlay.setAttribute('aria-label', messages.overlay);
+  previous.textContent = messages.previous;
+  next.textContent = messages.next;
+  contents.textContent = messages.contents;
+  openTab.textContent = messages.openInEditor;
+  status.textContent = statusMessage(messages);
+}
+
+function showStatus(message: (messages: ReaderMessages) => string): void {
+  statusMessage = message;
+  status.textContent = message(getMessages(config.language));
   status.hidden = false;
 }
 
-function reportError(message: string, error: unknown): void {
-  console.error(message, error);
+function reportError(message: (messages: ReaderMessages) => string, error: unknown): void {
+  console.error(message(getMessages(config.language)), error);
   showStatus(message);
 }
 
@@ -276,9 +300,9 @@ async function openBook(request: OpenBook, signal: AbortSignal): Promise<void> {
   } catch (error) {
     if (!signal.aborted) {
       if (error instanceof BookFileUnavailable) {
-        showStatus(`Can't access “${book.title}”. It may have been moved or deleted. Import it again from its current location.`);
+        showStatus(messages => messages.inaccessible(book.title));
       } else {
-        reportError(`Could not open “${book.title}”. Check the file and try again.`, error);
+        reportError(messages => messages.openError(book.title), error);
       }
       pendingOpen?.abort();
     }
@@ -305,8 +329,9 @@ function navigate(action: (view: FoliateView) => Promise<unknown>, silent = fals
     applyingSync = silent;
     try {
       await action(activeView);
+      if (!silent && !signal?.aborted && statusMessage === navigationError) status.hidden = true;
     } catch (error) {
-      if (!signal?.aborted) reportError('Could not navigate in this book. Try reopening it.', error);
+      if (!signal?.aborted) reportError(navigationError, error);
     } finally {
       if (silent) lastReportedLocation = activeView.lastLocation?.cfi;
       applyingSync = false;
@@ -371,8 +396,8 @@ function handleKeydown(event: KeyboardEvent): void {
 
 previous.addEventListener('click', () => navigateByInput(active => active.prev()));
 next.addEventListener('click', () => navigateByInput(active => active.next()));
-document.getElementById('contents')!.addEventListener('click', () => vscode.postMessage({ type: 'REQUEST_TOC_PICKER' }));
-document.getElementById('open-tab')!.addEventListener('click', () => {
+contents.addEventListener('click', () => vscode.postMessage({ type: 'REQUEST_TOC_PICKER' }));
+openTab.addEventListener('click', () => {
   if (bookId) vscode.postMessage({ type: 'REQUEST_OPEN_TAB', payload: { bookId } });
 });
 window.addEventListener('focus', notifyFocus);
@@ -385,12 +410,13 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
     case 'OPEN_BOOK': {
       const { payload } = message;
       config = payload.config;
+      updateLanguage();
       pendingOpen?.abort();
       const request = new AbortController();
       pendingOpen = request;
       bookId = payload.book.id;
       vscode.setState({ bookId });
-      showStatus(`Opening “${payload.book.title}”…`);
+      showStatus(messages => messages.opening(payload.book.title));
       navigation.hidden = true;
       previous.disabled = next.disabled = false;
       readerAction = readerAction.then(() => openBook(payload, request.signal));
@@ -398,19 +424,24 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
     }
     case 'UPDATE_CONFIG':
       config = message.payload;
+      updateLanguage();
       navigate(updateAppearance, true);
       break;
     case 'SET_BOSS_MODE':
       setBossMode(message.payload.active);
       break;
-    case 'SHOW_EMPTY':
+    case 'SHOW_EMPTY': {
+      const { message: text, language } = message.payload;
+      if (language) config = { ...config, language };
+      showStatus(text === getMessages(config.language).empty ? emptyNotice : () => text);
+      updateLanguage();
       pendingOpen?.abort();
       bookId = pendingOpen = undefined;
       vscode.setState({});
-      showStatus(message.payload.message);
       navigation.hidden = true;
       readerAction = readerAction.then(closeView);
       break;
+    }
     case 'SYNC_LOCATION':
       if (message.payload.bookId === bookId) {
         navigate(activeView => activeView.goTo(message.payload.location), true);
@@ -427,4 +458,5 @@ window.addEventListener('pagehide', () => {
   closeView();
 });
 
+updateLanguage();
 vscode.postMessage({ type: 'READY', payload: { target } });
