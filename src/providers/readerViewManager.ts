@@ -6,8 +6,8 @@ import { defaultReaderConfig, type BookMeta, type ReaderConfig, type TocItem, ty
 import type { ReaderStatusBar } from '../utils/statusBar';
 import { buildWebviewHtml } from './webviewHtmlBuilder';
 
-export const sidebarReaderViewId = 'codeReader.sidebarReader';
-export const readerTabViewType = 'codeReader.readerTab';
+export const sidebarReaderViewId = 'guichenCodeReader.sidebarReader';
+export const readerTabViewType = 'guichenCodeReader.readerTab';
 
 type Navigation = Extract<HostToWebviewMessage, { type: 'GO_TO_HREF' | 'SYNC_LOCATION' }>;
 type Relocation = Extract<WebviewToHostMessage, { type: 'RELOCATE' }>['payload'];
@@ -328,7 +328,7 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
     const hasReader = this.bossMode || [...this.sessions.values()].some(session => session.bookId);
     if (this.hasReader !== hasReader) {
       this.hasReader = hasReader;
-      void vscode.commands.executeCommand('setContext', 'codeReader.hasReader', hasReader);
+      void vscode.commands.executeCommand('setContext', 'guichenCodeReader.hasReader', hasReader);
     }
     const session = this.focusedReader();
     const book = this.latestBook(session?.bookId);

@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import type { ReaderMessages } from '../shared/i18n';
 
 export class ReaderStatusBar implements vscode.Disposable {
-  private readonly item = vscode.window.createStatusBarItem('codeReader.progress', vscode.StatusBarAlignment.Right, 100);
+  private readonly item = vscode.window.createStatusBarItem('guichenCodeReader.progress', vscode.StatusBarAlignment.Right, 100);
 
   constructor(chapterCommand: string) {
     this.item.command = chapterCommand;

@@ -1,5 +1,5 @@
 {
-  "extension.description": "在 VS Code 侧栏和编辑器中阅读本地电子书。",
+  "extension.description": "在 VS Code 侧边栏或编辑器标签页阅读本地 EPUB、TXT 等电子书，支持代码风格和阅读进度同步。",
   "view.library": "书架",
   "view.reader": "阅读器",
   "command.importBook": "导入书籍",

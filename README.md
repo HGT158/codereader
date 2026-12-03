@@ -1,15 +1,18 @@
-# CodeReader
+# 摸鱼阅读器 · CodeReader
 
-在 VS Code 侧边栏和编辑器标签页阅读本地电子书。支持 EPUB、MOBI、AZW3、FB2、CBZ 和 TXT。TXT 自动识别 UTF-8、GBK 和 GB18030。
+上班摸鱼想看几页书？在 VS Code 的侧边栏或编辑器标签页就能打开本地电子书。正文可以切换成代码注释、极简等宽或日志流样式。
 
-## 使用
+支持 EPUB、MOBI、AZW3、FB2、CBZ 和 TXT。TXT 自动识别 UTF-8、GBK 和 GB18030。
 
-1. 在 VS Code 1.96 或更新版本中运行 **Extensions: Install from VSIX...**，选择 `code-reader-0.0.3.vsix`。
-2. 打开活动栏中的 **Code Scratchpad**，点击 **书架** 旁的 **＋**，导入本地电子书。
-3. 展开书架条目查看目录，或点击阅读器中的 **在编辑器中打开**。同一本书的阅读位置在两端同步，重启后可恢复。
-4. 用 **CodeReader: 切换阅读风格** 或 **CodeReader: Switch Display Mode** 切换代码注释、极简等宽或日志流样式。在设置中搜索 `codeReader` 可调整字号、行高、正文宽度、插图显示和标签页标题。
+![VS Code 中展开书架目录，在侧边栏和编辑器标签页以代码注释样式阅读同一本书](media/reading-preview.jpg)
 
-在设置里搜索 `codeReader.language` 可在 **简体中文** 和 **English** 之间切换，默认简体中文。书架、阅读器和扩展对话框会立即更新。命令面板里的命令名称和设置说明跟随 VS Code 的显示语言。
+## 安装与使用
+
+1. 使用 VS Code 桌面版 1.96 或更新版本。从 Marketplace 安装时，在扩展视图中用 `@id:Guichen.code-reader` 查找。手动安装时，在命令面板中运行 **Extensions: Install from VSIX...** 并选择 `.vsix`。公开发布的安装包可在 [GitHub Releases](https://github.com/HGT158/codereader/releases) 查看。
+2. 打开活动栏中的 **Code Scratchpad**，点击空书架里的 **导入书籍**。书架已有书时，点击 **书架** 旁的 **＋** 继续导入。
+3. 从书架打开书籍，展开条目可查看目录。点击阅读器中的 **在编辑器中打开** 可切换到编辑器标签页。阅读进度在两端同步，重启后可接着读。
+
+如果已安装 `HGT158.code-reader`，请先禁用旧扩展，再单独安装 `Guichen.code-reader`。书架和阅读进度按扩展 ID 保存，换用新版后需要重新导入书籍。
 
 ## 快捷键
 
@@ -20,13 +23,29 @@
 - **[ / ←** 上一章或上一页，**] / →** 下一章或下一页。
 - **Alt＋Q** 在阅读内容和 TypeScript 代码遮罩之间切换。
 
+## 设置
+
+在 VS Code 设置中搜索 `codeReader`，可调整字号、行高、正文宽度、插图显示和标签页标题，也可以选择编辑器标签页中的滚动或分页布局。命令面板中的 **CodeReader: 切换阅读风格**（**CodeReader: Switch Display Mode**）可快速切换正文样式。
+
+`codeReader.language` 默认使用简体中文，也可切换为 English。书架、阅读器和扩展对话框会立即更新。命令面板里的命令名称和设置说明跟随 VS Code 的显示语言。
+
+## 数据与支持
+
+正文从原始书籍文件读取。书籍路径、目录和阅读进度保存在 VS Code 的扩展存储中。扩展不上传这些数据，也不发送使用统计。
+
+遇到导入、翻页或进度恢复问题，可以先查看[使用帮助与反馈](SUPPORT.md)。
+
 ## 开发
 
 ```sh
 npm ci
 npm run lint
 npm run build
-npx @vscode/vsce package --skip-license
+npx @vscode/vsce package
 ```
 
-在本仓库按 **F5** 启动扩展开发窗口。阅读引擎使用 [foliate-js](https://github.com/johnfactotum/foliate-js)，构建时会将其源码及[上游 MIT 许可证](vendor/foliate-js/LICENSE)一起复制到扩展的运行目录。
+在本仓库按 **F5** 启动扩展开发窗口。
+
+## 许可证
+
+本项目采用 [MIT 许可证](LICENSE)。阅读引擎使用 [foliate-js](https://github.com/johnfactotum/foliate-js)，构建时会将其源码和[上游 MIT 许可证](vendor/foliate-js/LICENSE)一起复制到扩展的运行目录。

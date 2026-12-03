@@ -1,5 +1,5 @@
 {
-  "extension.description": "Read local ebooks in the VS Code sidebar and editor.",
+  "extension.description": "Read local EPUB, TXT and other ebooks in the VS Code sidebar or editor, with code-style themes and shared reading progress.",
   "view.library": "Library",
   "view.reader": "Reader",
   "command.importBook": "Import Book",

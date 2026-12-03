@@ -24,13 +24,30 @@ export function activate(context: vscode.ExtensionContext): void {
   const reader = new ReaderViewManager(context.extensionUri, books, statusBar);
   const bookshelf = new BookshelfTreeProvider(books, () => reader.messages);
   const bookshelfView = vscode.window.createTreeView(bookshelfViewId, { treeDataProvider: bookshelf });
+  const legacyExtension = vscode.extensions.getExtension('HGT158.code-reader');
+  let hasBooks: boolean | undefined;
   activeReader = reader;
 
   function localizeBookshelf(): void {
     bookshelfView.title = reader.messages.library;
-    void vscode.commands.executeCommand('setContext', 'codeReader.english', reader.language === 'en');
+    void vscode.commands.executeCommand('setContext', 'guichenCodeReader.english', reader.language === 'en');
   }
   localizeBookshelf();
+
+  function updateImportAction(): void {
+    const populated = books.getBooks().length > 0;
+    if (populated === hasBooks) return;
+    hasBooks = populated;
+    void vscode.commands.executeCommand('setContext', 'guichenCodeReader.hasBooks', populated);
+  }
+  updateImportAction();
+
+  function registerReaderCommand<Args extends unknown[]>(id: string, handler: (...args: Args) => unknown): vscode.Disposable {
+    const command = vscode.commands.registerCommand(id, handler);
+    if (legacyExtension) return command;
+    const formerId = id.replace('guichenCodeReader.', 'codeReader.');
+    return vscode.Disposable.from(command, vscode.commands.registerCommand(formerId, handler));
+  }
 
   async function pickBook(selection?: string | BookshelfBookNode) {
     if (selection) return books.getBook(typeof selection === 'string' ? selection : selection.book.id);
@@ -46,6 +63,7 @@ export function activate(context: vscode.ExtensionContext): void {
     reader,
     statusBar,
     bookshelfView,
+    books.onDidChange(updateImportAction),
     vscode.window.registerWebviewViewProvider(sidebarReaderViewId, reader, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
@@ -54,7 +72,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (event.affectsConfiguration('codeReader')) reader.updateConfiguration();
       if (event.affectsConfiguration('codeReader.language')) localizeBookshelf();
     }),
-    vscode.commands.registerCommand('codeReader.importBook', async () => {
+    registerReaderCommand('guichenCodeReader.importBook', async () => {
       const messages = reader.messages;
       const files = await vscode.window.showOpenDialog({
         title: messages.importBook,
@@ -74,22 +92,22 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showErrorMessage(reader.messages.importError(message));
       }
     }),
-    vscode.commands.registerCommand(openInSidebarCommand, async (item?: string | BookshelfBookNode) => {
+    registerReaderCommand(openInSidebarCommand, async (item?: string | BookshelfBookNode) => {
       const book = await pickBook(item);
       if (book) await reader.openInSidebar(book);
     }),
-    vscode.commands.registerCommand(openInTabCommand, async (item?: string | BookshelfBookNode) => {
+    registerReaderCommand(openInTabCommand, async (item?: string | BookshelfBookNode) => {
       const book = await pickBook(item);
       if (book) await reader.openInTab(book);
     }),
-    vscode.commands.registerCommand(removeBookCommand, async (item?: string | BookshelfBookNode) => {
+    registerReaderCommand(removeBookCommand, async (item?: string | BookshelfBookNode) => {
       const book = await pickBook(item);
       if (book) await reader.removeBook(book.id);
     }),
-    vscode.commands.registerCommand(jumpToChapterCommand, (bookId?: string, href?: string) =>
+    registerReaderCommand(jumpToChapterCommand, (bookId?: string, href?: string) =>
       reader.jumpToChapter(bookId, href)),
-    vscode.commands.registerCommand('codeReader.toggleBossMode', () => reader.toggleBossMode()),
-    vscode.commands.registerCommand('codeReader.switchDisplayMode', async () => {
+    registerReaderCommand('guichenCodeReader.toggleBossMode', () => reader.toggleBossMode()),
+    registerReaderCommand('guichenCodeReader.switchDisplayMode', async () => {
       const settings = vscode.workspace.getConfiguration('codeReader');
       const messages = reader.messages;
       const current = settings.get('displayMode', defaultReaderConfig.displayMode);
@@ -104,6 +122,10 @@ export function activate(context: vscode.ExtensionContext): void {
       await settings.update('displayMode', selection.mode, scope);
     }),
   );
+
+  if (!legacyExtension) {
+    context.subscriptions.push(vscode.window.registerWebviewPanelSerializer('codeReader.readerTab', reader));
+  }
 }
 
 export async function deactivate(): Promise<void> {

@@ -3,11 +3,11 @@ import type { BookManager } from '../core/bookManager';
 import type { ReaderMessages } from '../shared/i18n';
 import type { BookMeta, TocItem } from '../shared/types';
 
-export const bookshelfViewId = 'codeReader.bookshelf';
-export const openInSidebarCommand = 'codeReader.openInSidebar';
-export const openInTabCommand = 'codeReader.openInTab';
-export const removeBookCommand = 'codeReader.removeBook';
-export const jumpToChapterCommand = 'codeReader.jumpToChapter';
+export const bookshelfViewId = 'guichenCodeReader.bookshelf';
+export const openInSidebarCommand = 'guichenCodeReader.openInSidebar';
+export const openInTabCommand = 'guichenCodeReader.openInTab';
+export const removeBookCommand = 'guichenCodeReader.removeBook';
+export const jumpToChapterCommand = 'guichenCodeReader.jumpToChapter';
 
 export interface BookshelfBookNode {
   kind: 'book';

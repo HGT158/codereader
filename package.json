@@ -1,20 +1,42 @@
 {
   "name": "code-reader",
-  "displayName": "CodeReader",
-  "publisher": "HGT158",
+  "displayName": "摸鱼阅读器 · CodeReader",
+  "publisher": "Guichen",
   "description": "%extension.description%",
-  "version": "0.0.3",
+  "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "repository": {
     "type": "git",
     "url": "https://github.com/HGT158/codereader.git"
   },
+  "homepage": "https://github.com/HGT158/codereader#readme",
+  "bugs": {
+    "url": "https://github.com/HGT158/codereader/issues"
+  },
   "engines": {
     "vscode": "^1.96.0"
   },
   "categories": ["Other"],
+  "keywords": ["ebook", "epub", "txt", "mobi", "azw3", "fb2", "cbz", "电子书", "阅读器", "摸鱼"],
+  "pricing": "Free",
   "main": "./dist/extension.js",
-  "activationEvents": ["onWebviewPanel:codeReader.readerTab"],
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#F6EDDC",
+    "theme": "light"
+  },
+  "activationEvents": [
+    "onWebviewPanel:guichenCodeReader.readerTab",
+    "onWebviewPanel:codeReader.readerTab",
+    "onCommand:codeReader.importBook",
+    "onCommand:codeReader.openInSidebar",
+    "onCommand:codeReader.openInTab",
+    "onCommand:codeReader.removeBook",
+    "onCommand:codeReader.jumpToChapter",
+    "onCommand:codeReader.switchDisplayMode",
+    "onCommand:codeReader.toggleBossMode"
+  ],
   "scripts": {
     "build": "tsc --noEmit && node esbuild.js",
     "typecheck": "tsc --noEmit",
@@ -25,20 +47,20 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "codeReaderContainer",
+          "id": "guichenCodeReaderContainer",
           "title": "Code Scratchpad",
           "icon": "media/bookshelf.svg"
         }
       ]
     },
     "views": {
-      "codeReaderContainer": [
+      "guichenCodeReaderContainer": [
         {
-          "id": "codeReader.bookshelf",
+          "id": "guichenCodeReader.bookshelf",
           "name": "%view.library%"
         },
         {
-          "id": "codeReader.sidebarReader",
+          "id": "guichenCodeReader.sidebarReader",
           "name": "%view.reader%",
           "type": "webview"
         }
@@ -46,59 +68,59 @@
     },
     "viewsWelcome": [
       {
-        "view": "codeReader.bookshelf",
-        "contents": "[导入书籍](command:codeReader.importBook)",
-        "when": "!codeReader.english"
+        "view": "guichenCodeReader.bookshelf",
+        "contents": "[导入书籍](command:guichenCodeReader.importBook)",
+        "when": "!guichenCodeReader.english"
       },
       {
-        "view": "codeReader.bookshelf",
-        "contents": "[Import Book](command:codeReader.importBook)",
-        "when": "codeReader.english"
+        "view": "guichenCodeReader.bookshelf",
+        "contents": "[Import Book](command:guichenCodeReader.importBook)",
+        "when": "guichenCodeReader.english"
       }
     ],
     "commands": [
       {
-        "command": "codeReader.importBook",
+        "command": "guichenCodeReader.importBook",
         "title": "%command.importBook%",
         "category": "CodeReader",
         "icon": "$(add)"
       },
       {
-        "command": "codeReader.openInSidebar",
+        "command": "guichenCodeReader.openInSidebar",
         "title": "%command.openInSidebar%",
         "category": "CodeReader"
       },
       {
-        "command": "codeReader.openInTab",
+        "command": "guichenCodeReader.openInTab",
         "title": "%command.openInTab%",
         "category": "CodeReader"
       },
       {
-        "command": "codeReader.removeBook",
+        "command": "guichenCodeReader.removeBook",
         "title": "%command.removeBook%",
         "category": "CodeReader"
       },
       {
-        "command": "codeReader.jumpToChapter",
+        "command": "guichenCodeReader.jumpToChapter",
         "title": "%command.jumpToChapter%",
         "category": "CodeReader"
       },
       {
-        "command": "codeReader.switchDisplayMode",
+        "command": "guichenCodeReader.switchDisplayMode",
         "title": "%command.switchDisplayMode%",
         "category": "CodeReader"
       },
       {
-        "command": "codeReader.toggleBossMode",
+        "command": "guichenCodeReader.toggleBossMode",
         "title": "%command.toggleBossMode%",
         "category": "CodeReader"
       }
     ],
     "keybindings": [
       {
-        "command": "codeReader.toggleBossMode",
+        "command": "guichenCodeReader.toggleBossMode",
         "key": "alt+q",
-        "when": "codeReader.hasReader"
+        "when": "guichenCodeReader.hasReader"
       }
     ],
     "configuration": {
@@ -161,25 +183,25 @@
     "menus": {
       "view/title": [
         {
-          "command": "codeReader.importBook",
-          "when": "view == codeReader.bookshelf",
+          "command": "guichenCodeReader.importBook",
+          "when": "view == guichenCodeReader.bookshelf && guichenCodeReader.hasBooks",
           "group": "navigation"
         }
       ],
       "view/item/context": [
         {
-          "command": "codeReader.openInSidebar",
-          "when": "view == codeReader.bookshelf && viewItem == codeReader.book",
+          "command": "guichenCodeReader.openInSidebar",
+          "when": "view == guichenCodeReader.bookshelf && viewItem == codeReader.book",
           "group": "navigation@1"
         },
         {
-          "command": "codeReader.openInTab",
-          "when": "view == codeReader.bookshelf && viewItem == codeReader.book",
+          "command": "guichenCodeReader.openInTab",
+          "when": "view == guichenCodeReader.bookshelf && viewItem == codeReader.book",
           "group": "navigation@2"
         },
         {
-          "command": "codeReader.removeBook",
-          "when": "view == codeReader.bookshelf && viewItem == codeReader.book"
+          "command": "guichenCodeReader.removeBook",
+          "when": "view == guichenCodeReader.bookshelf && viewItem == codeReader.book"
         }
       ]
     }
