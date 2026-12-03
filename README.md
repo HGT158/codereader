@@ -8,11 +8,11 @@
 
 ## 安装与使用
 
-1. 使用 VS Code 桌面版 1.96 或更新版本。从 Marketplace 安装时，在扩展视图中用 `@id:Guichen.code-reader` 查找。手动安装时，在命令面板中运行 **Extensions: Install from VSIX...** 并选择 `.vsix`。公开发布的安装包可在 [GitHub Releases](https://github.com/HGT158/codereader/releases) 查看。
+1. 使用 VS Code 桌面版 1.96 或更新版本。从 Marketplace 安装时，在扩展视图中用 `@id:Guichen.moyu-code-reader` 查找。手动安装时，在命令面板中运行 **Extensions: Install from VSIX...** 并选择 `.vsix`。公开发布的安装包可在 [GitHub Releases](https://github.com/HGT158/codereader/releases) 查看。
 2. 打开活动栏中的 **Code Scratchpad**，点击空书架里的 **导入书籍**。书架已有书时，点击 **书架** 旁的 **＋** 继续导入。
 3. 从书架打开书籍，展开条目可查看目录。点击阅读器中的 **在编辑器中打开** 可切换到编辑器标签页。阅读进度在两端同步，重启后可接着读。
 
-如果已安装 `HGT158.code-reader`，请先禁用旧扩展，再单独安装 `Guichen.code-reader`。书架和阅读进度按扩展 ID 保存，换用新版后需要重新导入书籍。
+如果已安装 `HGT158.code-reader` 或 `Guichen.code-reader` 测试包，请先禁用旧扩展，再单独安装 `Guichen.moyu-code-reader`。书架和阅读进度按扩展 ID 保存，换用新版后需要重新导入书籍。
 
 ## 快捷键
 

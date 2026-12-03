@@ -3,7 +3,7 @@
 ## 0.1.0
 
 - 扩展更名为「摸鱼阅读器 · CodeReader」，新增扩展图标。
-- Marketplace 发布者改为 `Guichen`，扩展 ID 改为 `Guichen.code-reader`。
+- Marketplace 发布者为 `Guichen`，扩展 ID 为 `Guichen.moyu-code-reader`。
 - 补充 MIT 许可证、安装与支持文档，以及商店页的扩展简介、截图和搜索关键词。
 - 空书架只显示一个导入按钮，导入后可用标题栏的 **＋** 继续添加书籍。
 - 修复与 `HGT158` 旧版同时启用时，书架和阅读命令冲突导致书籍无法打开的问题。
