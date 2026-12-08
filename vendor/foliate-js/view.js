@@ -457,13 +457,16 @@ export class View extends HTMLElement {
             console.error(`Could not resolve target ${target}`)
         }
     }
-    async goTo(target) {
+    async goTo(target, { throwOnError = false } = {}) {
         const resolved = this.resolveNavigation(target)
         try {
+            if (!resolved || !this.book.sections[resolved.index])
+                throw new Error(`Could not resolve navigation target ${target}`)
             await this.renderer.goTo(resolved)
             this.history.pushState(target)
             return resolved
         } catch(e) {
+            if (throwOnError) throw e
             console.error(e)
             console.error(`Could not go to ${target}`)
         }

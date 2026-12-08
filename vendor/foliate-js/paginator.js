@@ -211,6 +211,7 @@ class View {
     #observer = new ResizeObserver(() => this.expand())
     #element = document.createElement('div')
     #iframe = document.createElement('iframe')
+    #lifetime = new AbortController()
     #contentRange = document.createRange()
     #overlayer
     #vertical = false
@@ -250,37 +251,40 @@ class View {
     get document() {
         return this.#iframe.contentDocument
     }
-    async load(src, afterLoad, beforeRender) {
-        if (typeof src !== 'string') throw new Error(`${src} is not string`)
-        return new Promise(resolve => {
-            this.#iframe.addEventListener('load', () => {
-                const doc = this.document
-                afterLoad?.(doc)
-
-                // it needs to be visible for Firefox to get computed style
-                this.#iframe.style.display = 'block'
-                const { vertical, rtl } = getDirection(doc)
-                const background = getBackground(doc)
-                this.#iframe.style.display = 'none'
-
-                this.#vertical = vertical
-                this.#rtl = rtl
-
-                this.#contentRange.selectNodeContents(doc.body)
-                const layout = beforeRender?.({ vertical, rtl, background })
-                this.#iframe.style.display = 'block'
-                this.render(layout)
-                this.#observer.observe(doc.body)
-
-                // the resize observer above doesn't work in Firefox
-                // (see https://bugzilla.mozilla.org/show_bug.cgi?id=1832939)
-                // until the bug is fixed we can at least account for font load
-                doc.fonts.ready.then(() => this.expand())
-
-                resolve()
-            }, { once: true })
+    async load(src) {
+        const { signal } = this.#lifetime
+        await new Promise((resolve, reject) => {
+            const finish = error => {
+                clearTimeout(timer)
+                this.#iframe.removeEventListener('load', onLoad)
+                signal.removeEventListener('abort', onAbort)
+                if (error) reject(error)
+                else resolve()
+            }
+            const onLoad = () => finish()
+            const onAbort = () => finish(signal.reason)
+            const timer = setTimeout(() => finish(new Error('Timed out loading the chapter document')), 10000)
+            this.#iframe.addEventListener('load', onLoad, { once: true })
+            signal.addEventListener('abort', onAbort, { once: true })
             this.#iframe.src = src
         })
+        signal.throwIfAborted()
+        const doc = this.document
+        if (!doc?.body || doc.URL === 'about:blank') throw new Error('Could not load the chapter document')
+        return doc
+    }
+    prepare(doc, beforeRender) {
+        this.#iframe.style.display = 'block'
+        const { vertical, rtl } = getDirection(doc)
+        const background = getBackground(doc)
+        this.#vertical = vertical
+        this.#rtl = rtl
+        this.#contentRange.selectNodeContents(doc.body)
+        this.render(beforeRender({ vertical, rtl, background }))
+        this.#observer.observe(doc.body)
+
+        // In Firefox the body observer can miss layout changes when fonts load.
+        doc.fonts.ready.then(() => this.expand())
     }
     render(layout) {
         if (!layout) return
@@ -345,10 +349,12 @@ class View {
         for (const el of doc.body.querySelectorAll('img, svg, video')) {
             // preserve max size if they are already set
             const { maxHeight, maxWidth } = doc.defaultView.getComputedStyle(el)
+            const heightLimit = vertical
+                ? (maxHeight !== 'none' && maxHeight !== '0px' ? maxHeight : '100%')
+                : `${height - margin * 2}px`
             setStylesImportant(el, {
-                'max-height': vertical
-                    ? (maxHeight !== 'none' && maxHeight !== '0px' ? maxHeight : '100%')
-                    : `${height - margin * 2}px`,
+                ...((vertical || Number.isFinite(height))
+                    ? { 'max-height': `var(--foliate-image-max-height, ${heightLimit})` } : {}),
                 'max-width': vertical
                     ? `${width - margin * 2}px`
                     : (maxWidth !== 'none' && maxWidth !== '0px' ? maxWidth : '100%'),
@@ -360,6 +366,7 @@ class View {
         }
     }
     expand() {
+        if (this.#lifetime.signal.aborted) return
         const { documentElement } = this.document
         if (this.#column) {
             const side = this.#vertical ? 'height' : 'width'
@@ -416,7 +423,8 @@ class View {
         return this.#overlayer
     }
     destroy() {
-        if (this.document) this.#observer.unobserve(this.document.body)
+        this.#lifetime.abort()
+        this.#observer.disconnect()
     }
 }
 
@@ -441,6 +449,8 @@ export class Paginator extends HTMLElement {
     #anchor = 0 // anchor view to a fraction (0-1), Range, or Element
     #justAnchored = false
     #locked = false // while true, prevent any further navigation
+    #pendingView
+    #destroyed = false
     #styles
     #styleMap = new WeakMap()
     #mediaQuery = matchMedia('(prefers-color-scheme: dark)')
@@ -506,6 +516,7 @@ export class Paginator extends HTMLElement {
         #container {
             grid-column: 2 / 5;
             grid-row: 2;
+            position: relative;
             overflow: hidden;
         }
         :host([flow="scrolled"]) #container {
@@ -663,18 +674,6 @@ export class Paginator extends HTMLElement {
                     `break-${x}: ${y ?? ''}column`))
         })
     }
-    #createView() {
-        if (this.#view) {
-            this.#view.destroy()
-            this.#container.removeChild(this.#view.element)
-        }
-        this.#view = new View({
-            container: this,
-            onExpand: () => this.#scrollToAnchor(this.#anchor),
-        })
-        this.#container.append(this.#view.element)
-        return this.#view
-    }
     #beforeRender({ vertical, rtl, background }) {
         this.#vertical = vertical
         this.#rtl = rtl
@@ -814,11 +813,11 @@ export class Paginator extends HTMLElement {
 
         this.#scrollToPage(page, 'snap').then(() => {
             const dir = page <= 0 ? -1 : page >= pages - 1 ? 1 : null
-            if (dir) return this.#goTo({
+            if (dir) return this.goTo({
                 index: this.#adjacentIndex(dir),
                 anchor: dir < 0 ? () => 1 : () => 0,
             })
-        })
+        }).catch(error => console.error(error))
     }
     #onTouchStart(e) {
         const touch = e.changedTouches[0]
@@ -916,9 +915,11 @@ export class Paginator extends HTMLElement {
         return this.#scrollTo(offset, reason, smooth)
     }
     async scrollToAnchor(anchor, select) {
+        if (this.#pendingView || !this.#view) return
         return this.#scrollToAnchor(anchor, select ? 'selection' : 'navigation')
     }
     async #scrollToAnchor(anchor, reason = 'anchor') {
+        if (!this.#view) return
         this.#anchor = anchor
         const rects = uncollapse(anchor)?.getClientRects?.()
         // if anchor is an element or a range
@@ -950,6 +951,7 @@ export class Paginator extends HTMLElement {
             this.start - size, this.end - size, this.#getRectMapper())
     }
     #afterScroll(reason) {
+        if (!this.#view) return
         const range = this.#getVisibleRange()
         this.#lastVisibleRange = range
         // don't set new anchor if relocation was to scroll to anchor
@@ -968,58 +970,85 @@ export class Paginator extends HTMLElement {
         }
         this.dispatchEvent(new CustomEvent('relocate', { detail }))
     }
-    async #display(promise) {
-        const { index, src, anchor, onLoad, select } = await promise
-        this.#index = index
+    async #display({ index, src, anchor, select }) {
         const hasFocus = this.#view?.document?.hasFocus()
-        if (src) {
-            const view = this.#createView()
-            const afterLoad = doc => {
-                if (doc.head) {
-                    const $styleBefore = doc.createElement('style')
-                    doc.head.prepend($styleBefore)
-                    const $style = doc.createElement('style')
-                    doc.head.append($style)
-                    this.#styleMap.set(doc, [$styleBefore, $style])
-                }
-                onLoad?.({ doc, index })
-            }
-            const beforeRender = this.#beforeRender.bind(this)
-            await view.load(src, afterLoad, beforeRender)
-            this.dispatchEvent(new CustomEvent('create-overlayer', {
-                detail: {
-                    doc: view.document, index,
-                    attach: overlayer => view.overlayer = overlayer,
-                },
-            }))
-            this.#view = view
-        }
+        if (src) await this.#loadView(index, src)
+        if (this.#destroyed) return
         await this.scrollToAnchor((typeof anchor === 'function'
             ? anchor(this.#view.document) : anchor) ?? 0, select)
         if (hasFocus) this.focusView()
+    }
+    async #loadView(index, src) {
+        const view = new View({
+            container: this,
+            onExpand: () => {
+                if (this.#view === view) this.#scrollToAnchor(this.#anchor)
+            },
+        })
+        this.#pendingView = view
+        // Keep the existing chapter and scroll position until the new document is ready.
+        view.element.style.position = 'absolute'
+        view.element.style.visibility = 'hidden'
+        try {
+            const loaded = view.load(src)
+            this.#container.append(view.element)
+            const doc = await loaded
+            if (doc.head) {
+                const before = doc.createElement('style')
+                const after = doc.createElement('style')
+                doc.head.prepend(before)
+                doc.head.append(after)
+                this.#styleMap.set(doc, [before, after])
+                this.#applyStyles(doc)
+            }
+            this.dispatchEvent(new CustomEvent('load', { detail: { doc, index } }))
+            view.prepare(doc, this.#beforeRender.bind(this))
+            this.dispatchEvent(new CustomEvent('create-overlayer', {
+                detail: { doc, index, attach: overlayer => view.overlayer = overlayer },
+            }))
+            this.#view?.destroy()
+            this.#view?.element.remove()
+            this.#view = view
+            this.#index = index
+            this.#anchor = 0
+            this.#lastVisibleRange = null
+            view.element.style.position = 'relative'
+            view.element.style.visibility = ''
+        } catch (error) {
+            view.destroy()
+            view.element.remove()
+            if (!this.#destroyed) this.render()
+            throw error
+        } finally {
+            this.#pendingView = null
+        }
     }
     #canGoToIndex(index) {
         return index >= 0 && index <= this.sections.length - 1
     }
     async #goTo({ index, anchor, select}) {
-        if (!this.#canGoToIndex(index)) return
+        if (this.#destroyed || !this.#canGoToIndex(index)) return
         if (index === this.#index) await this.#display({ index, anchor, select })
         else {
             const oldIndex = this.#index
             const src = await this.sections[index].load()
             if (typeof src !== 'string' || !src) throw new Error(`Failed to load section ${index}`)
-            const onLoad = detail => {
-                this.sections[oldIndex]?.unload?.()
-                this.setStyles(this.#styles)
-                this.dispatchEvent(new CustomEvent('load', { detail }))
+            try {
+                if (!this.#destroyed) await this.#display({ index, src, anchor, select })
+            } finally {
+                this.sections[this.#index === index ? oldIndex : index]?.unload?.()
             }
-            await this.#display({ index, src, anchor, onLoad, select })
         }
     }
     async goTo(target) {
         if (this.#locked) return
-        const resolved = await target
-        if (this.#canGoToIndex(resolved.index)) return this.#goTo(resolved)
+        this.#locked = true
+        try {
+            const resolved = await target
+            if (resolved) await this.#goTo(resolved)
+        } finally {
+            this.#locked = false
+        }
     }
     #scrollPrev(distance) {
         if (!this.#view) return true
@@ -1030,7 +1059,8 @@ export class Paginator extends HTMLElement {
         }
         if (this.atStart) return
         const page = this.page - 1
-        return this.#scrollToPage(page, 'page', true).then(() => page <= 0)
+        if (page <= 0) return true
+        return this.#scrollToPage(page, 'page', true)
     }
     #scrollNext(distance) {
         if (!this.#view) return true
@@ -1041,8 +1071,8 @@ export class Paginator extends HTMLElement {
         }
         if (this.atEnd) return
         const page = this.page + 1
-        const pages = this.pages
-        return this.#scrollToPage(page, 'page', true).then(() => page >= pages - 1)
+        if (page >= this.pages - 1) return true
+        return this.#scrollToPage(page, 'page', true)
     }
     get atStart() {
         return this.#adjacentIndex(-1) == null && this.page <= 1
@@ -1099,28 +1129,34 @@ export class Paginator extends HTMLElement {
     }
     setStyles(styles) {
         this.#styles = styles
-        const $$styles = this.#styleMap.get(this.#view?.document)
+        const view = this.#view
+        const doc = view?.document
+        if (!doc) return
+        this.#applyStyles(doc)
+        // Chromium needs a frame before reading the updated background.
+        requestAnimationFrame(() => {
+            if (this.#view === view) this.#background.style.background = getBackground(doc)
+        })
+        doc.fonts?.ready?.then(() => view.expand())
+    }
+    #applyStyles(doc) {
+        const $$styles = this.#styleMap.get(doc)
         if (!$$styles) return
         const [$beforeStyle, $style] = $$styles
-        if (Array.isArray(styles)) {
-            const [beforeStyle, style] = styles
+        if (Array.isArray(this.#styles)) {
+            const [beforeStyle, style] = this.#styles
             $beforeStyle.textContent = beforeStyle
             $style.textContent = style
-        } else $style.textContent = styles
-
-        // NOTE: needs `requestAnimationFrame` in Chromium
-        requestAnimationFrame(() =>
-            this.#background.style.background = getBackground(this.#view.document))
-
-        // needed because the resize observer doesn't work in Firefox
-        this.#view?.document?.fonts?.ready?.then(() => this.#view.expand())
+        } else $style.textContent = this.#styles
     }
     focusView() {
-        this.#view.document.defaultView.focus()
+        this.#view?.document?.defaultView?.focus()
     }
     destroy() {
-        this.#observer.unobserve(this)
-        this.#view.destroy()
+        this.#destroyed = true
+        this.#observer.disconnect()
+        this.#pendingView?.destroy()
+        this.#view?.destroy()
         this.#view = null
         this.sections[this.#index]?.unload?.()
         this.#mediaQuery.removeEventListener('change', this.#mediaQueryListener)

@@ -24,7 +24,7 @@ interface FoliateView extends HTMLElement {
   next(distance?: number): Promise<void>;
   goLeft(): Promise<void>;
   goRight(): Promise<void>;
-  goTo(location: string): Promise<unknown>;
+  goTo(location: string, options?: { throwOnError: boolean }): Promise<unknown>;
   book?: {
     metadata?: { title?: string | Record<string, string> };
     toc?: FoliateTocItem[];
@@ -501,7 +501,7 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
       }
       break;
     case 'GO_TO_HREF':
-      navigate(activeView => activeView.goTo(message.payload.href));
+      navigate(activeView => activeView.goTo(message.payload.href, { throwOnError: true }));
       break;
   }
 });

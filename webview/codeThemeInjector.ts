@@ -7,8 +7,6 @@ interface ThemedView extends HTMLElement {
   };
 }
 
-type ImageElement = HTMLElement | SVGElement;
-
 const inlineThemeProperties = [
   'background', 'background-color', 'background-image', 'color',
   'font', 'font-family', 'font-size', 'line-height', 'text-shadow',
@@ -20,7 +18,7 @@ const modes: Record<DisplayMode, { prefix: string; gutter: string }> = {
   'log-stream': { prefix: '"[INFO] " counter(line)', gutter: '11ch' },
 };
 
-function themeCss(config: ReaderConfig, target: ViewTarget, reflowable: boolean): string {
+function themeCss(config: ReaderConfig, target: ViewTarget, reflowable: boolean, viewportHeight: number): string {
   const root = getComputedStyle(document.documentElement);
   const body = getComputedStyle(document.body);
   const token = (name: string) => root.getPropertyValue(`--vscode-${name}`).trim()
@@ -37,6 +35,8 @@ function themeCss(config: ReaderConfig, target: ViewTarget, reflowable: boolean)
   const { prefix, gutter } = modes[config.displayMode];
   const comments = config.displayMode === 'code-comment';
   const clean = config.displayMode === 'clean-mono';
+  const thumbnailHeight = Math.min(80, viewportHeight);
+  const previewHeight = Math.max(thumbnailHeight, Math.round(viewportHeight * 0.6));
 
   return `
     @layer codereader {
@@ -74,11 +74,17 @@ function themeCss(config: ReaderConfig, target: ViewTarget, reflowable: boolean)
         ` : ''}
         ${config.hideImages ? `
           body :is(img, svg) {
+            --foliate-image-max-height: ${thumbnailHeight}px;
             opacity: 0.06 !important;
-            max-height: 80px !important;
-            transition: opacity 0.2s, max-height 0.2s !important;
+            height: auto !important;
+            max-height: var(--foliate-image-max-height) !important;
+            transition: opacity 0.2s !important;
           }
-          body :is(img, svg):hover { opacity: 1 !important; max-height: 60vh !important; }
+          body svg[viewBox] { width: auto !important; }
+          body :is(img, svg):hover {
+            --foliate-image-max-height: ${previewHeight}px;
+            opacity: 1 !important;
+          }
         ` : ''}
       ` : ''}
       body :is(h1, h2, h3), body :is(h1, h2, h3) * { color: ${keyword} !important; }
@@ -97,39 +103,30 @@ function removeInlineTheme(doc: Document): void {
 
 export class CodeThemeInjector {
   private readonly themeObserver: MutationObserver;
-  private readonly imageObserver: MutationObserver;
-  private readonly imageSizes = new Map<ImageElement, { value: string; priority: string }>();
+  private readonly viewportObserver: ResizeObserver;
   private readonly fixedStyles = new WeakMap<Document, HTMLStyleElement>();
-  private chapter?: Document;
   private css = '';
 
   constructor(private readonly view: ThemedView, private readonly target: ViewTarget, private config: ReaderConfig) {
     this.themeObserver = new MutationObserver(() => this.apply());
-    this.imageObserver = new MutationObserver(records => {
-      for (const { target } of records) this.overrideImageLimit(target as ImageElement);
-    });
+    this.viewportObserver = new ResizeObserver(() => this.apply());
     this.view.addEventListener('load', this.onLoad);
     const options = { attributes: true, attributeFilter: ['class', 'style'] };
     this.themeObserver.observe(document.documentElement, options);
     this.themeObserver.observe(document.body, options);
+    // A chapter iframe can grow with its contents. Size previews against the reader viewport.
+    this.viewportObserver.observe(view);
     this.apply();
   }
 
   update(config: ReaderConfig): void {
-    const imagesChanged = this.config.hideImages !== config.hideImages;
-    if (imagesChanged) {
-      this.imageObserver.disconnect();
-      for (const [image, { value, priority }] of this.imageSizes) image.style.setProperty('max-height', value, priority);
-      this.imageSizes.clear();
-    }
     this.config = config;
     this.apply();
-    if (imagesChanged && config.hideImages && this.chapter) this.watchImages(this.chapter);
   }
 
   private apply(): void {
     const { renderer } = this.view;
-    const css = themeCss(this.config, this.target, Boolean(renderer.setStyles));
+    const css = themeCss(this.config, this.target, Boolean(renderer.setStyles), this.view.clientHeight);
     if (css !== this.css) {
       this.css = css;
       if (renderer.setStyles) renderer.setStyles(css);
@@ -159,37 +156,12 @@ export class CodeThemeInjector {
   private readonly onLoad = (event: Event): void => {
     const { doc } = (event as CustomEvent<{ doc: Document }>).detail;
     removeInlineTheme(doc);
-    if (!this.view.renderer.setStyles) {
-      this.applyFixedTheme(doc);
-      return;
-    }
-
-    this.imageObserver.disconnect();
-    this.imageSizes.clear();
-    this.chapter = doc;
-    if (this.config.hideImages) this.watchImages(doc);
+    if (!this.view.renderer.setStyles) this.applyFixedTheme(doc);
   };
-
-  private watchImages(doc: Document): void {
-    doc.querySelectorAll<ImageElement>('img, svg').forEach(image => {
-      this.overrideImageLimit(image);
-      this.imageObserver.observe(image, { attributes: true, attributeFilter: ['style'] });
-    });
-  }
-
-  private overrideImageLimit(image: ImageElement): void {
-    const value = image.style.getPropertyValue('max-height');
-    if (!value) return;
-
-    // Foliate sets this limit inline after the chapter's load event and on resize.
-    this.imageSizes.set(image, { value, priority: image.style.getPropertyPriority('max-height') });
-    image.style.removeProperty('max-height');
-  }
 
   dispose(): void {
     this.themeObserver.disconnect();
-    this.imageObserver.disconnect();
-    this.imageSizes.clear();
+    this.viewportObserver.disconnect();
     this.view.removeEventListener('load', this.onLoad);
   }
 }

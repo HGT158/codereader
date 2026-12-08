@@ -33,7 +33,7 @@ const en = {
   opening: (title: string) => `Opening “${title}”…`,
   inaccessible: (title: string) => `Can't access “${title}”. It may have been moved or deleted. Import it again from its current location.`,
   openError: (title: string) => `Could not open “${title}”. Check the file and try again.`,
-  navigationError: 'Could not turn to that page. Try another page or use the table of contents.',
+  navigationError: 'Could not turn to that page. Try again or choose a chapter from the table of contents.',
 };
 
 export type ReaderMessages = typeof en;
@@ -71,7 +71,7 @@ const zhCN: ReaderMessages = {
   opening: title => `正在打开《${title}》…`,
   inaccessible: title => `无法访问《${title}》。文件可能已移动或删除，请从当前位置重新导入。`,
   openError: title => `无法打开《${title}》。请检查文件后重试。`,
-  navigationError: '无法翻到该页。请尝试其他页面，或从目录跳转。',
+  navigationError: '无法翻到该页。请重试，或从目录选择章节。',
 };
 
 export function getMessages(language: ReaderLanguage): ReaderMessages {
