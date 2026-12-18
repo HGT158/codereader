@@ -8,5 +8,5 @@
     "noEmit": true,
     "types": ["node", "vscode"]
   },
-  "include": ["src/**/*.ts", "webview/**/*.ts"]
+  "include": ["src/**/*.ts", "webview/**/*.ts", "tests/**/*.ts"]
 }

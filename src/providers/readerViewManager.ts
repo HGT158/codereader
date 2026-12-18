@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
 import type { BookManager } from '../core/bookManager';
-import { getMessages } from '../shared/i18n';
+import type { OnlineBookService } from '../online/onlineBookService';
+import { formatOnlineError, getMessages } from '../shared/i18n';
 import type { HostToWebviewMessage, WebviewToHostMessage } from '../shared/protocol';
-import { defaultReaderConfig, type BookMeta, type ReaderConfig, type TocItem, type ViewTarget } from '../shared/types';
+import { defaultReaderConfig, isOnlineBook, type BookMeta, type ReaderConfig, type TocItem, type ViewTarget } from '../shared/types';
 import type { ReaderStatusBar } from '../utils/statusBar';
 import { buildWebviewHtml } from './webviewHtmlBuilder';
 
@@ -79,7 +80,12 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
   private tabPanel?: vscode.WebviewPanel;
   private lastFocused: ViewTarget = 'sidebar';
 
-  constructor(extensionUri: vscode.Uri, private readonly books: BookManager, private readonly statusBar: ReaderStatusBar) {
+  constructor(
+    extensionUri: vscode.Uri,
+    private readonly books: BookManager,
+    private readonly statusBar: ReaderStatusBar,
+    private readonly online: OnlineBookService,
+  ) {
     this.dist = vscode.Uri.joinPath(extensionUri, 'dist');
     this.sidebarBookId = books.getSidebarBookId();
     this.statusBar.localize(this.messages);
@@ -189,10 +195,14 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
   }
 
   async removeBook(id: string): Promise<void> {
+    const existing = this.books.getBook(id);
     const pending = this.relocations.get(id);
     if (pending) clearTimeout(pending.timer);
     this.relocations.delete(id);
     await this.books.removeBook(id);
+    if (existing && isOnlineBook(existing)) {
+      await this.online.clearBookCache(id).catch(() => undefined);
+    }
     if (this.sidebarBookId === id) {
       this.sidebarBookId = undefined;
       this.sidebarHref = undefined;
@@ -206,6 +216,17 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
     if (this.sessions.get('tab')?.bookId === id) this.tabPanel?.dispose();
     this.updateResourceRoots();
     this.refreshStatus();
+  }
+
+  /** 在线书籍目录刷新后，重载所有正在阅读该书的视图（保留当前进度） */
+  async reloadBook(bookId: string): Promise<void> {
+    for (const session of this.sessions.values()) {
+      if (session.bookId !== bookId) continue;
+      session.requestId++;
+      session.openSent = false;
+      session.loaded = false;
+      await this.flushSession(session);
+    }
   }
 
   updateResourceRoots(): void {
@@ -234,6 +255,7 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
   }
 
   private async canReuseBook(target: ViewTarget, book: BookMeta): Promise<boolean> {
+    if (isOnlineBook(book)) return true;
     const session = this.sessions.get(target);
     if (!session?.loaded || session.bookId !== book.id) return true;
 
@@ -354,8 +376,9 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
       const message: HostToWebviewMessage = book ? {
         type: 'OPEN_BOOK',
         payload: {
-          book,
-          fileUri: session.webview.asWebviewUri(vscode.Uri.file(book.filePath)).toString(),
+          // 在线书由 Webview 根据 online.chapters 构建目录，无需通过 IPC 重复传输数千章的镜像 toc
+          book: isOnlineBook(book) ? { ...book, toc: undefined } : book,
+          fileUri: isOnlineBook(book) ? undefined : session.webview.asWebviewUri(vscode.Uri.file(book.filePath)).toString(),
           config: this.config,
           target: session.target,
           requestId,
@@ -405,9 +428,57 @@ export class ReaderViewManager implements vscode.WebviewViewProvider, vscode.Web
         session.lineNumber = lineNumber;
         this.refreshStatus();
         await this.flushSession(session);
-        const book = await this.books.updateDetails(bookId, title, toc);
+        const existing = this.books.getBook(bookId);
+        // 在线书目录由宿主统一维护（含章节真实标题回写），不再被 Webview 旧快照反向覆盖
+        const book = existing && isOnlineBook(existing)
+          ? existing
+          : await this.books.updateDetails(bookId, title, toc);
         if (book && this.sessions.get('tab')?.bookId === bookId && this.tabPanel) {
           this.tabPanel.title = this.tabTitle(book);
+        }
+        break;
+      }
+      case 'FETCH_CHAPTER': {
+        const { requestId, bookId, chapterId, forceRefresh } = message.payload;
+        if (!vscode.workspace.isTrusted) {
+          await session.webview.postMessage({
+            type: 'CHAPTER_CONTENT',
+            payload: { requestId, bookId, chapterId, title: '', error: this.messages.untrustedWorkspaceOnlineDisabled },
+          } satisfies HostToWebviewMessage);
+          return;
+        }
+        const book = this.books.getBook(bookId);
+        if (!book || !isOnlineBook(book)) {
+          await session.webview.postMessage({
+            type: 'CHAPTER_CONTENT',
+            payload: { requestId, bookId, chapterId, title: '', error: this.messages.noChapters },
+          } satisfies HostToWebviewMessage);
+          return;
+        }
+        try {
+          const chapter = await this.online.getChapter(book, chapterId, true, Boolean(forceRefresh));
+          if (chapter.title && !chapter.transient) {
+            this.run(this.books.updateOnlineChapterTitle(bookId, chapterId, chapter.title).then(() => undefined));
+          }
+          if (this.sessions.get(session.target) !== session) return;
+          await session.webview.postMessage({
+            type: 'CHAPTER_CONTENT',
+            payload: {
+              requestId,
+              bookId,
+              chapterId,
+              title: chapter.title,
+              paragraphs: chapter.paragraphs,
+              ...(chapter.transient ? { transient: true } : {}),
+            },
+          } satisfies HostToWebviewMessage);
+        } catch (error) {
+          if (this.sessions.get(session.target) !== session) return;
+          const reason = formatOnlineError(error, this.messages);
+          await session.webview.postMessage({
+            type: 'CHAPTER_CONTENT',
+            payload: { requestId, bookId, chapterId, title: '', error: reason },
+          } satisfies HostToWebviewMessage);
         }
         break;
       }

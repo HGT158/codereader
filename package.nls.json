@@ -1,8 +1,13 @@
 {
-  "extension.description": "Read local EPUB, TXT and other ebooks in the VS Code sidebar or editor, with code-style themes and shared reading progress.",
+  "extension.description": "Read local EPUB, TXT ebooks and online novels in the VS Code sidebar or editor, with code-style themes and shared reading progress.",
+  "capabilities.untrustedWorkspaces": "Online novel fetching and custom book sources are disabled in untrusted workspaces; local ebooks remain available.",
   "view.library": "Library",
   "view.reader": "Reader",
   "command.importBook": "Import Book",
+  "command.addOnlineBook": "Add Online Book (URL)",
+  "command.searchOnlineBook": "Search Online Books",
+  "command.refreshOnlineBook": "Refresh Online Chapters",
+  "command.manageOnlineSources": "Manage Online Book Sources",
   "command.openInSidebar": "Open in Sidebar",
   "command.openInTab": "Open in Editor Tab",
   "command.removeBook": "Remove from Library",
@@ -17,5 +22,7 @@
   "config.hideImages": "Dim illustrations until hovered.",
   "config.tabFlow": "Reading layout for an editor tab.",
   "config.disguiseTabTitle": "Editor tab title. Leave empty to use the book title.",
-  "config.txtChapterRegex": "Regular expression for TXT chapter headings."
+  "config.txtChapterRegex": "Regular expression for TXT chapter headings.",
+  "config.onlineRequestTimeout": "Timeout in seconds for fetching online novel pages.",
+  "config.onlineSources": "Custom online novel source definitions (CSS selectors for search, table of contents, and chapter content). User-level only; avoid placing sensitive Cookies or Tokens in headers as Settings Sync may sync them."
 }

@@ -1,8 +1,10 @@
 import type { HostToWebviewMessage, WebviewToHostMessage } from '../src/shared/protocol';
 import { getMessages, type ReaderMessages } from '../src/shared/i18n';
-import { defaultReaderConfig, type ReaderConfig, type TocItem, type ViewTarget } from '../src/shared/types';
+import { remapOnlineCfi } from '../src/shared/onlineCfi';
+import { defaultReaderConfig, isOnlineBook, type ReaderConfig, type TocItem, type ViewTarget } from '../src/shared/types';
 import { createBossOverlay } from './bossOverlay';
 import { CodeThemeInjector } from './codeThemeInjector';
+import { createOnlineBook, type OnlineChapterPayload } from './onlineBookAdapter';
 import { createTxtBook } from './txtBookAdapter';
 
 declare function acquireVsCodeApi(): {
@@ -17,7 +19,7 @@ interface FoliateTocItem {
 }
 
 interface FoliateView extends HTMLElement {
-  open(book: File | Awaited<ReturnType<typeof createTxtBook>>): Promise<void>;
+  open(book: File | Awaited<ReturnType<typeof createTxtBook>> | ReturnType<typeof createOnlineBook>): Promise<void>;
   init(options: { lastLocation?: string; showTextStart: boolean }): Promise<void>;
   close(): void;
   prev(distance?: number): Promise<void>;
@@ -65,6 +67,12 @@ let pendingOpen: AbortController | undefined;
 let readerAction = Promise.resolve();
 let applyingSync = false;
 let lastReportedLocation: string | undefined;
+let nextChapterRequestId = 1;
+const forceRefreshChapters = new Set<string>();
+const pendingChapters = new Map<number, {
+  resolve: (chapter: OnlineChapterPayload) => void;
+  reject: (error: Error) => void;
+}>();
 let config: ReaderConfig = {
   ...defaultReaderConfig,
   language: document.documentElement.lang === 'en' ? 'en' : 'zh-CN',
@@ -76,7 +84,42 @@ const emptyNotice = (messages: ReaderMessages) => messages.empty;
 const navigationError = (messages: ReaderMessages) => messages.navigationError;
 let statusMessage = emptyNotice;
 
+function clearPendingChapters(reason = 'Cancelled'): void {
+  for (const [, pending] of pendingChapters) {
+    pending.reject(new Error(reason));
+  }
+  pendingChapters.clear();
+}
+
+function fetchOnlineChapter(targetBookId: string, chapterId: string, signal: AbortSignal): Promise<OnlineChapterPayload> {
+  if (signal.aborted) return Promise.reject(new Error('Cancelled'));
+  const requestId = nextChapterRequestId++;
+  const forceRefresh = forceRefreshChapters.delete(chapterId);
+  return new Promise<OnlineChapterPayload>((resolve, reject) => {
+    const onAbort = () => {
+      pendingChapters.delete(requestId);
+      reject(new Error('Cancelled'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    pendingChapters.set(requestId, {
+      resolve: payload => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(payload);
+      },
+      reject: error => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    });
+    vscode.postMessage({
+      type: 'FETCH_CHAPTER',
+      payload: { requestId, bookId: targetBookId, chapterId, ...(forceRefresh ? { forceRefresh: true } : {}) },
+    });
+  });
+}
+
 function closeView(): void {
+  clearPendingChapters();
   const closing = view;
   view = undefined;
   lastReportedLocation = undefined;
@@ -242,11 +285,29 @@ async function openBook(request: OpenBook, signal: AbortSignal): Promise<void> {
   try {
     closeView();
     await import(moduleUri);
-    const blob = await readBookBlob(fileUri, signal);
-    const fileName = book.filePath.split(/[\\/]/).pop()!;
-    const input = book.ext === '.txt'
-      ? await createTxtBook(blob, book.title, config.txtChapterRegex)
-      : new File([blob], fileName.slice(0, -book.ext.length) + book.ext);
+    let input: File | Awaited<ReturnType<typeof createTxtBook>> | ReturnType<typeof createOnlineBook>;
+    if (isOnlineBook(book)) {
+      const messages = getMessages(config.language);
+      input = createOnlineBook(
+        book.title,
+        book.online,
+        chapterId => fetchOnlineChapter(book.id, chapterId, signal),
+        {
+          loadFailedPrefix: reason => messages.chapterLoadError(reason),
+          retryChapter: messages.retryChapter,
+          reloadTransientChapter: messages.reloadTransientChapter,
+          transientChapterNotice: messages.transientChapterNotice,
+          noChapters: messages.noChapters,
+        },
+      );
+    } else {
+      if (!fileUri) throw new BookFileUnavailable('Missing book file URI.');
+      const blob = await readBookBlob(fileUri, signal);
+      const fileName = book.filePath.split(/[\\/]/).pop()!;
+      input = book.ext === '.txt'
+        ? await createTxtBook(blob, book.title, config.txtChapterRegex)
+        : new File([blob], fileName.slice(0, -book.ext.length) + book.ext);
+    }
     if (signal.aborted) return;
 
     const opened = document.createElement('foliate-view') as FoliateView;
@@ -259,6 +320,24 @@ async function openBook(request: OpenBook, signal: AbortSignal): Promise<void> {
       doc.addEventListener('pointerdown', notifyFocus, { signal });
       doc.addEventListener('keydown', handleKeydown, { capture: true, signal });
       if (target === 'tab') doc.addEventListener('click', handleChapterClick, { signal });
+
+      const retryButton = doc.querySelector<HTMLButtonElement>('[data-codereader-retry]');
+      retryButton?.addEventListener('click', clickEvent => {
+        clickEvent.preventDefault();
+        clickEvent.stopPropagation();
+        const retryChapterId = retryButton.getAttribute('data-codereader-retry');
+        if (!retryChapterId) return;
+        retryButton.disabled = true;
+        forceRefreshChapters.add(retryChapterId);
+        pendingOpen?.abort();
+        const retryController = new AbortController();
+        pendingOpen = retryController;
+        const retryRequest: OpenBook = {
+          ...request,
+          book: { ...book, lastLocation: retryChapterId },
+        };
+        readerAction = readerAction.then(() => openBook(retryRequest, retryController.signal));
+      }, { signal });
     });
     await opened.open(input);
     if (signal.aborted) return;
@@ -271,14 +350,17 @@ async function openBook(request: OpenBook, signal: AbortSignal): Promise<void> {
     opened.renderer.setAttribute('flow', target === 'tab' ? config.tabFlow : 'scrolled');
     theme = new CodeThemeInjector(opened, target, config);
     appliedConfig = config;
+    const initialLocation = isOnlineBook(book)
+      ? remapOnlineCfi(book.lastLocation, book.online.chapters).location
+      : book.lastLocation;
     try {
-      await opened.init({ lastLocation: book.lastLocation, showTextStart: true });
+      await opened.init({ lastLocation: initialLocation, showTextStart: true });
     } catch (error) {
-      if (!book.lastLocation) throw error;
+      if (!initialLocation) throw error;
       chapterLoaded = false;
     }
     if (signal.aborted) return;
-    if (book.lastLocation && !chapterLoaded) await opened.init({ showTextStart: true });
+    if (initialLocation && !chapterLoaded) await opened.init({ showTextStart: true });
     if (signal.aborted) return;
     if (!chapterLoaded) throw new Error('The book could not load a reading section.');
     await updateAppearance(opened);
@@ -473,6 +555,21 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
       navigation.hidden = true;
       previous.disabled = next.disabled = false;
       readerAction = readerAction.then(() => openBook(payload, request.signal));
+      break;
+    }
+    case 'CHAPTER_CONTENT': {
+      const pending = pendingChapters.get(message.payload.requestId);
+      if (!pending) break;
+      pendingChapters.delete(message.payload.requestId);
+      if (message.payload.error || !message.payload.paragraphs) {
+        pending.reject(new Error(message.payload.error ?? 'Empty chapter content.'));
+      } else {
+        pending.resolve({
+          title: message.payload.title,
+          paragraphs: message.payload.paragraphs,
+          transient: message.payload.transient,
+        });
+      }
       break;
     }
     case 'UPDATE_CONFIG':

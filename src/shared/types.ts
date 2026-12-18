@@ -1,6 +1,8 @@
 export type DisplayMode = 'code-comment' | 'clean-mono' | 'log-stream';
 export type ViewTarget = 'sidebar' | 'tab';
 export type ReaderLanguage = 'zh-CN' | 'en';
+export type BookSourceType = 'local' | 'online';
+export type SourceCharset = 'auto' | 'utf-8' | 'gb18030';
 
 export const ebookExtensions: readonly string[] = ['txt', 'epub', 'mobi', 'azw3', 'fb2', 'cbz'];
 
@@ -10,16 +12,82 @@ export interface TocItem {
   subitems?: TocItem[];
 }
 
+export interface OnlineChapterMeta {
+  id: string;
+  title: string;
+  url: string;
+}
+
+export interface OnlineBookMeta {
+  tocUrl: string;
+  sourceId?: string;
+  author?: string;
+  chapters: OnlineChapterMeta[];
+  updatedAt?: number;
+}
+
+export interface OnlineSearchRule {
+  url: string;
+  method?: 'GET' | 'POST';
+  body?: string;
+  contentType?: string;
+  listSelector: string;
+  titleSelector: string;
+  urlSelector?: string;
+  authorSelector?: string;
+}
+
+export interface OnlineTocRule {
+  titleSelector?: string;
+  authorSelector?: string;
+  listSelector: string;
+  nextPageSelector?: string;
+  reverse?: boolean;
+  skipCount?: number;
+}
+
+export interface OnlineContentRule {
+  contentSelector: string;
+  titleSelector?: string;
+  removeSelectors?: string[];
+  nextPageSelector?: string;
+}
+
+export interface OnlineBookSource {
+  id: string;
+  name: string;
+  baseUrl: string;
+  charset?: SourceCharset;
+  headers?: Record<string, string>;
+  search?: OnlineSearchRule;
+  toc?: OnlineTocRule;
+  content?: OnlineContentRule;
+}
+
+export interface OnlineSearchResult {
+  title: string;
+  url: string;
+  author?: string;
+  sourceId: string;
+  sourceName: string;
+}
+
 export interface BookMeta {
   id: string;
   title: string;
   filePath: string;
   ext: string;
+  sourceType?: BookSourceType;
+  online?: OnlineBookMeta;
   lastLocation?: string;
   lineNumber?: number;
   progress: number;
   toc?: TocItem[];
   lastReadAt: number;
+}
+
+export function isOnlineBook(book: BookMeta): book is BookMeta & { sourceType: 'online'; online: OnlineBookMeta } {
+  return book.sourceType === 'online' && Boolean(book.online);
 }
 
 export interface ReaderConfig {

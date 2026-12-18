@@ -89,6 +89,17 @@ function themeCss(config: ReaderConfig, target: ViewTarget, reflowable: boolean,
       ` : ''}
       body :is(h1, h2, h3), body :is(h1, h2, h3) * { color: ${keyword} !important; }
       body a, body a * { color: ${link} !important; }
+      body button[data-codereader-retry] {
+        cursor: pointer;
+        padding: 2px 10px;
+        border: 1px solid ${link} !important;
+        border-radius: 3px;
+        color: ${link} !important;
+      }
+      body button[data-codereader-retry]:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
     }
   `;
 }

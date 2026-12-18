@@ -3,7 +3,7 @@
   "displayName": "摸鱼阅读器 · CodeReader",
   "publisher": "Guichen",
   "description": "%extension.description%",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "license": "MIT",
   "private": true,
   "repository": {
@@ -26,6 +26,16 @@
     "color": "#F6EDDC",
     "theme": "light"
   },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "restrictedConfigurations": [
+        "codeReader.onlineSources",
+        "codeReader.onlineRequestTimeout"
+      ],
+      "description": "%capabilities.untrustedWorkspaces%"
+    }
+  },
   "activationEvents": [
     "onWebviewPanel:guichenCodeReader.readerTab",
     "onWebviewPanel:codeReader.readerTab",
@@ -40,7 +50,8 @@
   "scripts": {
     "build": "tsc --noEmit && node esbuild.js",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint --max-warnings=0 src webview esbuild.js",
+    "lint": "eslint --max-warnings=0 src webview tests esbuild.js",
+    "test": "node tests/run.mjs",
     "vscode:prepublish": "npm run lint && npm run build"
   },
   "contributes": {
@@ -69,12 +80,12 @@
     "viewsWelcome": [
       {
         "view": "guichenCodeReader.bookshelf",
-        "contents": "[导入书籍](command:guichenCodeReader.importBook)",
+        "contents": "[导入本地书籍](command:guichenCodeReader.importBook)\n[添加在线小说（粘贴网址）](command:guichenCodeReader.addOnlineBook)\n[搜索在线小说](command:guichenCodeReader.searchOnlineBook)",
         "when": "!guichenCodeReader.english"
       },
       {
         "view": "guichenCodeReader.bookshelf",
-        "contents": "[Import Book](command:guichenCodeReader.importBook)",
+        "contents": "[Import Local Book](command:guichenCodeReader.importBook)\n[Add Online Book (URL)](command:guichenCodeReader.addOnlineBook)\n[Search Online Books](command:guichenCodeReader.searchOnlineBook)",
         "when": "guichenCodeReader.english"
       }
     ],
@@ -84,6 +95,29 @@
         "title": "%command.importBook%",
         "category": "CodeReader",
         "icon": "$(add)"
+      },
+      {
+        "command": "guichenCodeReader.addOnlineBook",
+        "title": "%command.addOnlineBook%",
+        "category": "CodeReader",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "guichenCodeReader.searchOnlineBook",
+        "title": "%command.searchOnlineBook%",
+        "category": "CodeReader",
+        "icon": "$(search)"
+      },
+      {
+        "command": "guichenCodeReader.refreshOnlineBook",
+        "title": "%command.refreshOnlineBook%",
+        "category": "CodeReader",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "guichenCodeReader.manageOnlineSources",
+        "title": "%command.manageOnlineSources%",
+        "category": "CodeReader"
       },
       {
         "command": "guichenCodeReader.openInSidebar",
@@ -177,6 +211,73 @@
           "type": "string",
           "default": "^\\s*(第[零一二三四五六七八九十百千万0-9]+[章回节卷部集].*|Chapter\\s+\\d+.*)$",
           "description": "%config.txtChapterRegex%"
+        },
+        "codeReader.onlineRequestTimeout": {
+          "type": "number",
+          "scope": "application",
+          "minimum": 3,
+          "maximum": 60,
+          "default": 15,
+          "description": "%config.onlineRequestTimeout%"
+        },
+        "codeReader.onlineSources": {
+          "type": "array",
+          "scope": "application",
+          "default": [],
+          "description": "%config.onlineSources%",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "baseUrl"],
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "baseUrl": { "type": "string" },
+              "charset": { "type": "string", "enum": ["auto", "utf-8", "gb18030"], "default": "auto" },
+              "headers": {
+                "type": "object",
+                "additionalProperties": { "type": "string" }
+              },
+              "search": {
+                "type": "object",
+                "required": ["url", "listSelector", "titleSelector"],
+                "properties": {
+                  "url": { "type": "string" },
+                  "method": { "type": "string", "enum": ["GET", "POST"], "default": "GET" },
+                  "body": { "type": "string" },
+                  "contentType": { "type": "string" },
+                  "listSelector": { "type": "string" },
+                  "titleSelector": { "type": "string" },
+                  "urlSelector": { "type": "string" },
+                  "authorSelector": { "type": "string" }
+                }
+              },
+              "toc": {
+                "type": "object",
+                "required": ["listSelector"],
+                "properties": {
+                  "titleSelector": { "type": "string" },
+                  "authorSelector": { "type": "string" },
+                  "listSelector": { "type": "string" },
+                  "nextPageSelector": { "type": "string" },
+                  "reverse": { "type": "boolean", "default": false },
+                  "skipCount": { "type": "number", "minimum": 0, "default": 0 }
+                }
+              },
+              "content": {
+                "type": "object",
+                "required": ["contentSelector"],
+                "properties": {
+                  "contentSelector": { "type": "string" },
+                  "titleSelector": { "type": "string" },
+                  "removeSelectors": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  },
+                  "nextPageSelector": { "type": "string" }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -185,23 +286,43 @@
         {
           "command": "guichenCodeReader.importBook",
           "when": "view == guichenCodeReader.bookshelf && guichenCodeReader.hasBooks",
-          "group": "navigation"
+          "group": "navigation@1"
+        },
+        {
+          "command": "guichenCodeReader.addOnlineBook",
+          "when": "view == guichenCodeReader.bookshelf && guichenCodeReader.hasBooks",
+          "group": "navigation@2"
+        },
+        {
+          "command": "guichenCodeReader.searchOnlineBook",
+          "when": "view == guichenCodeReader.bookshelf && guichenCodeReader.hasBooks",
+          "group": "navigation@3"
+        },
+        {
+          "command": "guichenCodeReader.manageOnlineSources",
+          "when": "view == guichenCodeReader.bookshelf",
+          "group": "online@1"
         }
       ],
       "view/item/context": [
         {
           "command": "guichenCodeReader.openInSidebar",
-          "when": "view == guichenCodeReader.bookshelf && viewItem == codeReader.book",
+          "when": "view == guichenCodeReader.bookshelf && (viewItem == codeReader.book || viewItem == codeReader.onlineBook)",
           "group": "navigation@1"
         },
         {
           "command": "guichenCodeReader.openInTab",
-          "when": "view == guichenCodeReader.bookshelf && viewItem == codeReader.book",
+          "when": "view == guichenCodeReader.bookshelf && (viewItem == codeReader.book || viewItem == codeReader.onlineBook)",
           "group": "navigation@2"
         },
         {
+          "command": "guichenCodeReader.refreshOnlineBook",
+          "when": "view == guichenCodeReader.bookshelf && viewItem == codeReader.onlineBook",
+          "group": "navigation@3"
+        },
+        {
           "command": "guichenCodeReader.removeBook",
-          "when": "view == guichenCodeReader.bookshelf && viewItem == codeReader.book"
+          "when": "view == guichenCodeReader.bookshelf && (viewItem == codeReader.book || viewItem == codeReader.onlineBook)"
         }
       ]
     }

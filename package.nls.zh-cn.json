@@ -1,8 +1,13 @@
 {
-  "extension.description": "在 VS Code 侧边栏或编辑器标签页阅读本地 EPUB、TXT 等电子书，支持代码风格和阅读进度同步。",
+  "extension.description": "在 VS Code 侧边栏或编辑器标签页阅读本地 EPUB、TXT 等电子书与在线小说，支持代码风格和阅读进度同步。",
+  "capabilities.untrustedWorkspaces": "在不受信任的工作区中将禁用在线小说拉取与自定义书源，仅保留本地电子书阅读。",
   "view.library": "书架",
   "view.reader": "阅读器",
   "command.importBook": "导入书籍",
+  "command.addOnlineBook": "添加在线小说（粘贴网址）",
+  "command.searchOnlineBook": "搜索在线小说",
+  "command.refreshOnlineBook": "刷新在线目录",
+  "command.manageOnlineSources": "管理在线书源",
   "command.openInSidebar": "在侧栏打开",
   "command.openInTab": "在编辑器标签页打开",
   "command.removeBook": "从书架移除",
@@ -17,5 +22,7 @@
   "config.hideImages": "淡化插图，鼠标悬停时恢复显示。",
   "config.tabFlow": "编辑器标签页的阅读布局。",
   "config.disguiseTabTitle": "编辑器标签页标题，留空时显示书名。",
-  "config.txtChapterRegex": "用于识别 TXT 章节标题的正则表达式。"
+  "config.txtChapterRegex": "用于识别 TXT 章节标题的正则表达式。",
+  "config.onlineRequestTimeout": "拉取在线小说页面时的超时时间（秒）。",
+  "config.onlineSources": "自定义在线小说书源配置列表（支持配置搜索、目录与正文的 CSS 选择器）。仅在用户级生效；请勿在 headers 中明文存放敏感 Cookie 或 Token，以免随 Settings Sync 同步。"
 }
